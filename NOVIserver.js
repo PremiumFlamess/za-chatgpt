@@ -297,7 +297,8 @@ app.post('/api/logout', (_req, res) => {
 });
 app.get('/api/state', auth, (req, res) => {
   const copy = structuredClone(req.state);
-  if (!req.isMainAdmin) copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);\n  copy.users = copy.users.map(u => {
+  if (!req.isMainAdmin) copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);
+  copy.users = copy.users.map(u => {
     if (req.isMainAdmin) return u;
     const { password, passwordHash, ...safe } = u;
     return safe;
