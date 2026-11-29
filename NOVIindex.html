@@ -740,6 +740,8 @@ function removeUser(id){if(!bbIsAdmin())return;const u=db.users.find(x=>x.id===i
 // Public landing page is the default. Keep the legacy Defence UI intact behind its ministry entry.
 publicHome();
 bbLoadPublic('all');
+const bbAuthError=new URLSearchParams(location.search).get('authError');
+if(bbAuthError){history.replaceState({},'',location.pathname);setTimeout(()=>{bbShowLogin();toast(({oauth_setup:'OAuth app is not configured on Render.',oauth_state:'Security check failed. Please retry.',not_linked:'This Discord/Roblox identity is not linked to a military account.',soldier_links_incomplete:'Main Admin must link both Roblox and Discord IDs to this soldier.',oauth_failed:'OAuth sign-in failed. Check provider settings.'})[bbAuthError]||'Sign-in could not be completed.');},0);}
 
 </script>
 </body>
