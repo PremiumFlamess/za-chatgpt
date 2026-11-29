@@ -58,6 +58,24 @@ function ensureParliamentData(state){
 function citizenRecordForUser(state,id){return (state.citizenRegistry||[]).find(x=>x.userId===id)||null;}
 function parliamentPositionForUser(state,id){return citizenRecordForUser(state,id)?.parliamentPosition||null;}
 function citizenProfileForParliament(state,r){const u=(state.users||[]).find(x=>x.id===r.userId),rb=r.roblox||{},dc=r.discord||{};return {id:r.id,username:u?.username||'',roblox:{id:rb.id||'',username:rb.username||'',avatarUrl:rb.avatarUrl||'',profileUrl:'https://www.roblox.com/users/'+(rb.id||'')+'/profile'},discord:{id:dc.id||'',username:dc.username||dc.displayName||'',avatarUrl:dc.avatarUrl||'',profileUrl:'https://discord.com/users/'+(dc.id||'')},position:r.parliamentPosition||null};}
+async function refreshCitizenAvatarFields(records){
+ const list=(Array.isArray(records)?records:[records]).filter(Boolean);
+ await Promise.all(list.map(async record=>{
+  record.roblox=record.roblox||{};record.discord=record.discord||{};
+  const rid=String(record.roblox.id||''),did=String(record.discord.id||'');
+  const jobs=[];
+  if(/^\d{5,20}$/.test(rid))jobs.push((async()=>{try{
+   const t=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+encodeURIComponent(rid)+'&size=150x150&format=Png&isCircular=true');
+   if(t.ok){const j=await t.json();const url=j?.data?.[0]?.imageUrl;if(url)record.roblox.avatarUrl=url;}
+  }catch(e){console.warn('[ROBLOX_AVATAR_REFRESH]',e.message);}})());
+  if(/^\d{17,20}$/.test(did)&&process.env.DISCORD_BOT_TOKEN)jobs.push((async()=>{try{
+   const d=await fetch('https://discord.com/api/v10/users/'+encodeURIComponent(did),{headers:{Authorization:'Bot '+process.env.DISCORD_BOT_TOKEN}});
+   if(d.ok){const j=await d.json();record.discord.username=j.global_name||j.username||record.discord.username;record.discord.displayName=j.global_name||j.username||record.discord.displayName;record.discord.avatarUrl=j.avatar?'https://cdn.discordapp.com/avatars/'+j.id+'/'+j.avatar+(String(j.avatar).startsWith('a_')?'.gif':'.png')+'?size=128':'https://cdn.discordapp.com/embed/avatars/'+(Number(BigInt(j.id)>>22n)%6)+'.png';}
+  }catch(e){console.warn('[DISCORD_AVATAR_REFRESH]',e.message);}})());
+  await Promise.all(jobs);
+ }));
+ return records;
+}
 
 function publicUser(user) {
   return {
@@ -199,7 +217,7 @@ app.get('/api/public', async (_req, res) => {
   }
 });
 
-app.get('/api/parliament/public',async(_req,res)=>{try{const st=await readState(),p=ensureParliamentData(st),find=id=>(st.citizenRegistry||[]).find(x=>x.id===id),seats=p.seats.map(x=>({...x,member:find(x.citizenRegistryId)?citizenProfileForParliament(st,find(x.citizenRegistryId)):null})),officers={};for(const k of ['speaker','deputyLeft','deputyRight']){const x=find(p.officers[k]);officers[k]=x?citizenProfileForParliament(st,x):null;}res.json({parties:p.parties.filter(x=>x.status==='approved').map(x=>({id:x.id,name:x.name,color:x.color})),seats,officers,electionsClosed:!!p.settings.electionsClosed,results:p.settings.electionsClosed?electionResults(p):[]});}catch(e){console.error('[PARLIAMENT_PUBLIC]',e);res.status(500).json({error:'Parliament data unavailable.'});}});
+app.get('/api/parliament/public',async(_req,res)=>{try{const st=await readState(),p=ensureParliamentData(st),find=id=>(st.citizenRegistry||[]).find(x=>x.id===id),assigned=[...p.seats.map(x=>find(x.citizenRegistryId)),...['speaker','deputyLeft','deputyRight'].map(k=>find(p.officers[k]))].filter(Boolean);await refreshCitizenAvatarFields(assigned);const seats=p.seats.map(x=>({...x,member:find(x.citizenRegistryId)?citizenProfileForParliament(st,find(x.citizenRegistryId)):null})),officers={};for(const k of ['speaker','deputyLeft','deputyRight']){const x=find(p.officers[k]);officers[k]=x?citizenProfileForParliament(st,x):null;}res.json({parties:p.parties.filter(x=>x.status==='approved').map(x=>({id:x.id,name:x.name,color:x.color})),seats,officers,electionsClosed:!!p.settings.electionsClosed,results:p.settings.electionsClosed?electionResults(p):[]});}catch(e){console.error('[PARLIAMENT_PUBLIC]',e);res.status(500).json({error:'Parliament data unavailable.'});}});
 app.post('/api/parliament/party',auth,async(req,res)=>{try{const st=req.state,p=ensureParliamentData(st);if(!(req.rawUser.accountType==='citizen'||req.rawUser.role==='Citizen'))return res.status(403).json({error:'Citizen account required.'});if(!p.settings.partyApplicationsOpen)return res.status(403).json({error:'Party applications are closed.'});const rec=citizenRecordForUser(st,req.user.id);if(!rec)return res.status(403).json({error:'Verified citizen identity required.'});const name=String(req.body?.name||'').trim().slice(0,80),color=String(req.body?.color||'');if(name.length<3||!/^#[0-9a-fA-F]{6}$/.test(color))return res.status(400).json({error:'Enter a party name and valid colour.'});if(p.parties.some(x=>x.leaderRegistryId===rec.id)||p.partyRequests.some(x=>x.leaderRegistryId===rec.id&&x.status==='pending'))return res.status(409).json({error:'You already have a party request.'});const party={id:randomBytes(12).toString('hex'),name,color,leaderRegistryId:rec.id,leaderUserId:req.user.id,members:[rec.id],status:'pending',createdAt:new Date().toISOString()};p.parties.push(party);p.partyRequests.push({id:randomBytes(12).toString('hex'),partyId:party.id,type:'create',status:'pending',createdAt:new Date().toISOString()});await writeState(st);res.status(201).json({ok:true});}catch(e){console.error('[PARLIAMENT_PARTY]',e);res.status(500).json({error:'Unable to submit party request.'});}});
 app.post('/api/admin/parliament/party/:id/decision',auth,async(req,res)=>{try{if(!req.isMainAdmin)return res.status(403).json({error:'Main administrator only.'});const st=req.state,p=ensureParliamentData(st),party=p.parties.find(x=>x.id===req.params.id);if(!party)return res.status(404).json({error:'Party not found.'});const decision=String(req.body?.decision||'');if(!['approved','rejected'].includes(decision))return res.status(400).json({error:'Invalid decision.'});party.status=decision;party.reviewedAt=new Date().toISOString();party.reviewedBy=req.user.username;const leader=st.users.find(x=>x.id===party.leaderUserId);if(leader){leader.roleIds=Array.isArray(leader.roleIds)?leader.roleIds.filter(x=>x!=='parl-party-leader'):[];if(decision==='approved')leader.roleIds.push('parl-party-leader');}await writeState(st);res.json({ok:true});}catch(e){console.error('[PARLIAMENT_REVIEW]',e);res.status(500).json({error:'Unable to review party.'});}});
 app.put('/api/admin/parliament',auth,async(req,res)=>{try{if(!req.isMainAdmin)return res.status(403).json({error:'Main administrator only.'});const st=req.state,p=ensureParliamentData(st),inc=req.body?.parliament;if(!inc||!Array.isArray(inc.seats)||inc.seats.length!==25)return res.status(400).json({error:'Exactly 25 seats are required.'});const ids=new Set((st.citizenRegistry||[]).map(x=>x.id)),partyIds=new Set(p.parties.filter(x=>x.status==='approved').map(x=>x.id));p.seats=inc.seats.map((x,i)=>{const citizenRegistryId=x.citizenRegistryId||null,partyId=x.partyId||null;if(citizenRegistryId&&!ids.has(citizenRegistryId))throw Error('Unverified citizen selected.');if(partyId&&!partyIds.has(partyId))throw Error('Party is not approved.');return {id:'seat-'+(i+1),number:i+1,citizenRegistryId,partyId};});p.officers={speaker:inc.officers?.speaker||null,deputyLeft:inc.officers?.deputyLeft||null,deputyRight:inc.officers?.deputyRight||null};for(const id of Object.values(p.officers))if(id&&!ids.has(id))throw Error('Officers must be verified citizens.');p.settings={...p.settings,...(inc.settings||{})};const pos=new Map();for(const x of p.seats)if(x.citizenRegistryId)pos.set(x.citizenRegistryId,'Member of Parliament');if(p.officers.speaker)pos.set(p.officers.speaker,'President of Parliament');if(p.officers.deputyLeft)pos.set(p.officers.deputyLeft,'Deputy President of Parliament');if(p.officers.deputyRight)pos.set(p.officers.deputyRight,'Deputy President of Parliament');for(const rec of st.citizenRegistry||[]){rec.parliamentPosition=pos.get(rec.id)||null;const u=st.users.find(x=>x.id===rec.userId);if(u){u.roleIds=Array.isArray(u.roleIds)?u.roleIds.filter(x=>!['parl-speaker','parl-deputy-speaker','parl-mp'].includes(x)):[];if(rec.parliamentPosition==='President of Parliament')u.roleIds.push('parl-speaker');else if(rec.parliamentPosition==='Deputy President of Parliament')u.roleIds.push('parl-deputy-speaker');else if(rec.parliamentPosition==='Member of Parliament')u.roleIds.push('parl-mp');}}await writeState(st);res.json({ok:true});}catch(e){console.error('[PARLIAMENT_SAVE]',e);res.status(400).json({error:e.message||'Unable to save Parliament.'});}});
@@ -281,7 +299,7 @@ app.post('/api/citizen/register',async(req,res)=>{
   const [rp,dp]=await Promise.all([rr.json(),dr.json()]);
   if(!rr.ok||!rp.name||!dr.ok||!dp.id)return res.status(400).json({error:'Roblox or Discord account could not be independently verified.'});
   const thumb=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+encodeURIComponent(robloxId)+'&size=150x150&format=Png&isCircular=true').then(x=>x.json()).catch(()=>({}));
-  const discordAvatar=dp.avatar?'https://cdn.discordapp.com/avatars/'+dp.id+'/'+dp.avatar+'.png?size=128':'https://cdn.discordapp.com/embed/avatars/'+(Number(BigInt(dp.id)>>22n)%6)+'.png';
+  const discordAvatar=dp.avatar?'https://cdn.discordapp.com/avatars/'+dp.id+'/'+dp.avatar+(String(dp.avatar).startsWith('a_')?'.gif':'.png')+'?size=128':'https://cdn.discordapp.com/embed/avatars/'+(Number(BigInt(dp.id)>>22n)%6)+'.png';
   const verifiedRoblox={id:robloxId,username:rp.name,displayName:rp.displayName||rp.name,profileUrl:'https://www.roblox.com/users/'+robloxId+'/profile',avatarUrl:thumb?.data?.[0]?.imageUrl||''};
   const verifiedDiscord={id:discordId,username:dp.global_name||dp.username,displayName:dp.global_name||dp.username,profileUrl:'https://discord.com/users/'+discordId,avatarUrl:discordAvatar};
   const user={id:randomBytes(16).toString('hex'),username,display:username,role:'Citizen',permissions:[],roleIds:[],accountType:'citizen',createdAt:new Date().toISOString(),passwordHash:await hashPassword(password)};
@@ -300,7 +318,7 @@ app.post('/api/citizen/verify-identities',async(req,res)=>{
   const [rp,dp]=await Promise.all([rr.json(),dr.json()]);
   if(!rr.ok||!rp.name)return res.status(404).json({error:'Roblox account was not found.'});
   if(!dr.ok||!dp.id)return res.status(404).json({error:dr.status===401||dr.status===403?'Discord bot cannot access this user. Check bot token and bot membership/access.':'Discord account was not found.'});
-  const avatar=dp.avatar?'https://cdn.discordapp.com/avatars/'+dp.id+'/'+dp.avatar+'.png?size=128':'https://cdn.discordapp.com/embed/avatars/'+(Number(BigInt(dp.id)>>22n)%6)+'.png';
+  const avatar=dp.avatar?'https://cdn.discordapp.com/avatars/'+dp.id+'/'+dp.avatar+(String(dp.avatar).startsWith('a_')?'.gif':'.png')+'?size=128':'https://cdn.discordapp.com/embed/avatars/'+(Number(BigInt(dp.id)>>22n)%6)+'.png';
   const thumb=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+encodeURIComponent(robloxId)+'&size=150x150&format=Png&isCircular=true').then(x=>x.json()).catch(()=>({}));
   const avatarUrl=thumb?.data?.[0]?.imageUrl||'';
   res.json({roblox:{id:robloxId,username:rp.name,displayName:rp.displayName||rp.name,profileUrl:'https://www.roblox.com/users/'+robloxId+'/profile',avatarUrl},discord:{id:discordId,username:dp.global_name||dp.username,displayName:dp.global_name||dp.username,profileUrl:'https://discord.com/users/'+discordId,avatarUrl:avatar}});
@@ -400,7 +418,7 @@ app.post('/api/logout', (_req, res) => {
   const opts = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/' };
   res.clearCookie('bb_session', opts); res.clearCookie('mo_session', opts); res.json({ ok: true });
 });
-app.get('/api/state', auth, (req, res) => {
+app.get('/api/state', auth, async (req, res) => {
   const copy = structuredClone(req.state);
   if (!req.isMainAdmin && req.rawUser.role!=='Royal Family') { copy.citizenRegistry=(copy.citizenRegistry||[]).filter(x=>x.userId===req.user.id);copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);if(copy.parliament){copy.parliament.ballots=[];copy.parliament.partyRequests=(copy.parliament.partyRequests||[]).filter(x=>x.requestedBy===req.user.id);copy.parliament.parties=(copy.parliament.parties||[]).filter(x=>x.status==='approved'||x.leaderUserId===req.user.id);} }
   copy.users = copy.users.map(u => {
@@ -408,6 +426,7 @@ app.get('/api/state', auth, (req, res) => {
     const { password, passwordHash, ...safe } = u;
     return safe;
   });
+  await refreshCitizenAvatarFields(copy.citizenRegistry||[]);
   res.json(copy);
 });
 app.put('/api/state', auth, async (req, res) => {
