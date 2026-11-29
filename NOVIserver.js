@@ -172,6 +172,7 @@ function validateNonAdminChanges(req, nextState) {
 }
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'balkan-borders-rp' }));
+app.post('/api/visit',async(req,res)=>{try{const state=await readState(),day=new Date().toISOString().slice(0,10);state.siteStats=state.siteStats||{totalVisits:0,daily:{}};state.siteStats.totalVisits=Number(state.siteStats.totalVisits||0)+1;state.siteStats.daily=state.siteStats.daily||{};state.siteStats.daily[day]=Number(state.siteStats.daily[day]||0)+1;await writeState(state);res.json({ok:true});}catch(err){console.error('[VISIT_TRACKING]',err);res.status(500).json({error:'Visit tracking unavailable.'});}});
 app.get('/api/public', async (_req, res) => {
   try {
     const state = await readState();
@@ -192,6 +193,13 @@ app.post('/api/login', async (req, res) => {
     const state = await readState();
     const user = state.users.find(u => String(u.username || '').trim().toLowerCase() === username);
     if (!user || !(await verifyPassword(password, user))) return res.status(401).json({ error: 'Incorrect username or password.' });
+    const portal=String(req.body?.portal||'government');
+    const armyAccount=user.role==='Soldier'||!!user.soldierId||user.accountType==='army';
+    const governmentAccount=user.id===MAIN_ADMIN_USER_ID||user.role==='Royal Family'||user.role==='Government'||user.accountType==='government'||(state.ministryMembers||[]).some(x=>x.userId===user.id&&x.ministry==='government')||(state.roles||[]).some(r=>(user.roleIds||[]).includes(r.id)&&(r.ministries||[]).includes('government'));
+    const citizenAccount=user.role==='Citizen'||user.accountType==='citizen';
+    if(portal==='army'&&!armyAccount)return res.status(403).json({error:'This is not an Army account. Use Government or Citizen Login.'});
+    if(portal==='government'&&(!governmentAccount||armyAccount||citizenAccount))return res.status(403).json({error:'Only Government and Royal Family accounts may use Government Login.'});
+    if(portal==='citizen'&&!citizenAccount)return res.status(403).json({error:'This is not a Citizen account.'});
     // Upgrade legacy plaintext credentials on successful login. Existing users keep the same password.
     if (typeof user.password === 'string' && !user.passwordHash) {
       user.passwordHash = await hashPassword(password);
@@ -221,9 +229,47 @@ app.post('/api/citizen/register',async(req,res)=>{
   if(!/^[a-zA-Z0-9_.-]{3,24}$/.test(username))return res.status(400).json({error:'Username must be 3–24 characters (letters, numbers, . _ -).'});
   if(password.length<8)return res.status(400).json({error:'Password must contain at least 8 characters.'});
   const state=await readState();if(state.users.some(u=>String(u.username||'').toLowerCase()===username.toLowerCase()))return res.status(409).json({error:'Username is already taken.'});
+  const robloxId=String(req.body?.robloxId||''),discordId=String(req.body?.discordId||''),roblox=req.body?.roblox,discord=req.body?.discord;
+  if(!/^\d{5,20}$/.test(robloxId)||!/^\d{17,20}$/.test(discordId)||String(roblox?.id)!==robloxId||String(discord?.id)!==discordId)return res.status(400).json({error:'Verify your Roblox and Discord IDs before creating a citizen account.'});
+  if((state.citizenRegistry||[]).some(p=>p.roblox?.id===robloxId||p.discord?.id===discordId))return res.status(409).json({error:'One of these Roblox or Discord accounts is already connected.'});
   const user={id:randomBytes(16).toString('hex'),username,display:username,role:'Citizen',permissions:[],roleIds:[],accountType:'citizen',createdAt:new Date().toISOString(),passwordHash:await hashPassword(password)};
-  state.users.push(user);await writeState(state);issueSession(res,user);return res.status(201).json({user:publicUser(user)});
+  state.users.push(user);state.citizenRegistry=Array.isArray(state.citizenRegistry)?state.citizenRegistry:[];
+  state.citizenRegistry.push({id:randomBytes(16).toString('hex'),userId:user.id,roblox,discord,accountTypes:['Citizen'],createdAt:new Date().toISOString()});
+  await writeState(state);issueSession(res,user);return res.status(201).json({user:publicUser(user)});
  }catch(err){console.error('[CITIZEN_REGISTER]',err);res.status(500).json({error:'Unable to create citizen account.'});}
+});
+app.post('/api/citizen/verify-identities',async(req,res)=>{
+ try{
+  const robloxId=String(req.body?.robloxId||'').trim(),discordId=String(req.body?.discordId||'').trim();
+  if(!/^\d{5,20}$/.test(robloxId)||!/^\d{17,20}$/.test(discordId))return res.status(400).json({error:'Enter a valid numeric Roblox ID and Discord ID.'});
+  if(!process.env.DISCORD_BOT_TOKEN)return res.status(503).json({error:'Discord profile verification is not configured. Add DISCORD_BOT_TOKEN to Render Environment.'});
+  const [rr,dr]=await Promise.all([fetch('https://users.roblox.com/v1/users/'+encodeURIComponent(robloxId)),fetch('https://discord.com/api/v10/users/'+encodeURIComponent(discordId),{headers:{Authorization:'Bot '+process.env.DISCORD_BOT_TOKEN}})]);
+  const [rp,dp]=await Promise.all([rr.json(),dr.json()]);
+  if(!rr.ok||!rp.name)return res.status(404).json({error:'Roblox account was not found.'});
+  if(!dr.ok||!dp.id)return res.status(404).json({error:dr.status===401||dr.status===403?'Discord bot cannot access this user. Check bot token and bot membership/access.':'Discord account was not found.'});
+  const avatar=dp.avatar?'https://cdn.discordapp.com/avatars/'+dp.id+'/'+dp.avatar+'.png?size=128':'https://cdn.discordapp.com/embed/avatars/'+(Number(BigInt(dp.id)>>22n)%6)+'.png';
+  const thumb=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+encodeURIComponent(robloxId)+'&size=150x150&format=Png&isCircular=true').then(x=>x.json()).catch(()=>({}));
+  const avatarUrl=thumb?.data?.[0]?.imageUrl||'';
+  res.json({roblox:{id:robloxId,username:rp.name,displayName:rp.displayName||rp.name,profileUrl:'https://www.roblox.com/users/'+robloxId+'/profile',avatarUrl},discord:{id:discordId,username:dp.global_name||dp.username,displayName:dp.global_name||dp.username,profileUrl:'https://discord.com/users/'+discordId,avatarUrl:avatar}});
+ }catch(err){console.error('[CITIZEN_IDENTITY_VERIFY]',err);res.status(502).json({error:'Identity verification service is temporarily unavailable.'});}
+});
+app.post('/api/admin/citizen-registry/:id/account',auth,async(req,res)=>{
+ try{
+  if(!(req.isMainAdmin||req.rawUser.role==='Royal Family'))return res.status(403).json({error:'Only Royal Family members can manage linked accounts.'});
+  const state=req.state,record=(state.citizenRegistry||[]).find(x=>x.id===req.params.id);if(!record)return res.status(404).json({error:'Citizen registry entry not found.'});
+  const type=String(req.body?.accountType||''),linkedId=String(req.body?.linkedAccountId||'');
+  if(!['Citizen','Army','Government'].includes(type))return res.status(400).json({error:'Invalid account type.'});
+  record.accountTypes=Array.isArray(record.accountTypes)?record.accountTypes.filter(x=>x!=='Citizen'&&x!=='Army'&&x!=='Government'):[];record.accountTypes.push(type);
+  if(type==='Army'){
+   const soldier=(state.soldiers||[]).find(x=>x.id===linkedId);if(!soldier)return res.status(404).json({error:'Army soldier account was not found.'});
+   if(soldier.citizenRegistryId&&soldier.citizenRegistryId!==record.id)return res.status(409).json({error:'This soldier account is already linked.'});
+   record.soldierId=soldier.id;soldier.citizenRegistryId=record.id;const su=(state.users||[]).find(u=>u.id===soldier.userId||u.soldierId===soldier.id);if(su){record.armyUserId=su.id;su.identityLinks={...(su.identityLinks||{}),robloxId:record.roblox.id,discordId:record.discord.id};}
+  }else if(type==='Government'){
+   const gov=(state.users||[]).find(u=>u.id===linkedId),ok=gov&&(gov.role==='Government'||gov.role==='Royal Family'||gov.accountType==='government'||(state.ministryMembers||[]).some(x=>x.userId===gov.id&&x.ministry==='government'));
+   if(!ok)return res.status(404).json({error:'Government account was not found.'});record.governmentUserId=gov.id;gov.identityLinks={...(gov.identityLinks||{}),robloxId:record.roblox.id,discordId:record.discord.id};
+  }
+  record.updatedAt=new Date().toISOString();record.updatedBy=req.user.username;state.audit=Array.isArray(state.audit)?state.audit:[];state.audit.unshift({id:randomBytes(8).toString('hex'),user:req.user.username,action:'CITIZEN_ACCOUNT_LINK',details:record.roblox.username+' · '+type,time:new Date().toISOString()});await writeState(state);res.json({ok:true});
+ }catch(err){console.error('[CITIZEN_ACCOUNT_ASSIGN]',err);res.status(500).json({error:'Unable to update citizen account.'});}
 });
 app.get('/api/citizen/questions',async(_req,res)=>{
  try{const state=await readState();const questions=Array.isArray(state.citizenApplicationQuestions)?state.citizenApplicationQuestions:defaultCitizenQuestions();res.json({questions:questions.filter(q=>q&&q.active!==false).map(q=>({id:q.id,label:q.label,required:q.required!==false,type:q.type==='textarea'?'textarea':'text'}))});}
@@ -361,6 +407,11 @@ app.put('/api/state', auth, async (req, res) => {
         }
       }
     }
+    const changed=changedKeys(req.state,nextState).filter(k=>!['audit','siteStats'].includes(k));
+    nextState.audit=Array.isArray(req.state.audit)?req.state.audit:[];
+    const now=new Date().toISOString();
+    for(const key of changed)nextState.audit.unshift({id:randomBytes(8).toString('hex'),user:req.user.username,action:'DATA_CHANGE',details:'Updated '+key,time:now,source:'server'});
+    if(nextState.audit.length>10000)nextState.audit=nextState.audit.slice(0,10000);
     await writeState(nextState);
     res.json({ ok: true });
   } catch (err) {
