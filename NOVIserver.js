@@ -195,6 +195,7 @@ app.post('/api/login', async (req, res) => {
     const user = state.users.find(u => String(u.username || '').trim().toLowerCase() === username);
     if (!user || !(await verifyPassword(password, user))) return res.status(401).json({ error: 'Incorrect username or password.' });
     const portal=String(req.body?.portal||'government');
+    if(!['government','army','citizen'].includes(portal))return res.status(400).json({error:'Unknown login portal.'});
     const armyAccount=user.role==='Soldier'||!!user.soldierId||user.accountType==='army';
     const governmentAccount=user.id===MAIN_ADMIN_USER_ID||user.role==='Royal Family'||user.role==='Government'||user.accountType==='government'||(state.ministryMembers||[]).some(x=>x.userId===user.id&&x.ministry==='government')||(state.roles||[]).some(r=>(user.roleIds||[]).includes(r.id)&&(r.ministries||[]).includes('government'));
     const citizenAccount=user.role==='Citizen'||user.accountType==='citizen';
