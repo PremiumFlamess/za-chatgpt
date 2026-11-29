@@ -248,20 +248,30 @@ app.post('/api/citizen/applications',auth,async(req,res)=>{
 });
 function oauthConfig(provider){
  if(provider==='discord')return {clientId:process.env.DISCORD_CLIENT_ID,secret:process.env.DISCORD_CLIENT_SECRET,redirect:process.env.DISCORD_REDIRECT_URI,authorize:'https://discord.com/oauth2/authorize',token:'https://discord.com/api/oauth2/token'};
- if(provider==='roblox')return {clientId:process.env.ROBLOX_CLIENT_ID,secret:process.env.ROBLOX_CLIENT_SECRET,redirect:process.env.ROBLOX_REDIRECT_URI,authorize:'https://apis.roblox.com/oauth/v1/authorize',token:'https://apis.roblox.com/oauth/v1/token'};
  return null;
 }
+app.get('/api/roblox/user/:id',async(req,res)=>{
+ try{
+  const id=String(req.params.id||'').trim();
+  if(!/^\\d{5,20}$/.test(id))return res.status(400).json({error:'Enter a valid numeric Roblox User ID.'});
+  const response=await fetch('https://users.roblox.com/v1/users/'+encodeURIComponent(id));const profile=await response.json();
+  if(!response.ok||!profile.name)return res.status(404).json({error:'Roblox account was not found.'});
+  res.set('Cache-Control','public, max-age=300');return res.json({id:String(profile.id),username:profile.name,displayName:profile.displayName||profile.name});
+ }catch(err){console.error('[ROBLOX_LOOKUP]',err);res.status(502).json({error:'Roblox account lookup is temporarily unavailable.'});}
+});
 app.get('/auth/:provider',async(req,res)=>{
  const provider=req.params.provider,config=oauthConfig(provider);
- if(!config||!config.clientId||!config.secret||!config.redirect)return res.status(503).send('OAuth provider is not configured in Render environment variables.');
+ if(provider!=='discord')return res.status(404).send('Only Discord sign-in is enabled.');
+ if(!config||!config.clientId||!config.secret||!config.redirect)return res.status(503).send('Discord OAuth is not configured in Render environment variables.');
  const verifier=randomBytes(32).toString('base64url'),state=randomBytes(24).toString('base64url');
  const challenge=createHash('sha256').update(verifier).digest('base64url');
  res.cookie('bb_oauth_tx',jwt.sign({provider,state,verifier},SESSION_SECRET,{expiresIn:'10m'}),{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:600000,path:'/'});
- const url=new URL(config.authorize);url.searchParams.set('client_id',config.clientId);url.searchParams.set('redirect_uri',config.redirect);url.searchParams.set('response_type','code');url.searchParams.set('scope',provider==='discord'?'identify':'openid profile');url.searchParams.set('state',state);url.searchParams.set('code_challenge',challenge);url.searchParams.set('code_challenge_method','S256');
+ const url=new URL(config.authorize);url.searchParams.set('client_id',config.clientId);url.searchParams.set('redirect_uri',config.redirect);url.searchParams.set('response_type','code');url.searchParams.set('scope','identify');url.searchParams.set('state',state);url.searchParams.set('code_challenge',challenge);url.searchParams.set('code_challenge_method','S256');
  res.redirect(url.toString());
 });
 app.get('/auth/:provider/callback',async(req,res)=>{
  const provider=req.params.provider,config=oauthConfig(provider),txToken=req.cookies.bb_oauth_tx;
+ if(provider!=='discord')return res.status(404).send('Only Discord sign-in is enabled.');
  const opts={httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/'};res.clearCookie('bb_oauth_tx',opts);
  try{
   if(!config||!txToken)return res.redirect('/?authError=oauth_setup');
@@ -274,19 +284,15 @@ app.get('/auth/:provider/callback',async(req,res)=>{
    const profileResponse=await fetch('https://discord.com/api/users/@me',{headers:{Authorization:'Bearer '+tokenData.access_token}});
    identity=await profileResponse.json();if(!profileResponse.ok||!identity.id)throw new Error('Discord identity could not be verified');
    identity.providerId=String(identity.id);identity.username=identity.global_name||identity.username;
-  }else{
-   const profileResponse=await fetch('https://apis.roblox.com/oauth/v1/userinfo',{headers:{Authorization:'Bearer '+tokenData.access_token}});
-   identity=await profileResponse.json();if(!profileResponse.ok||!identity.sub)throw new Error('Roblox identity could not be verified');
-   identity.providerId=String(identity.sub);identity.username=identity.preferred_username||identity.nickname||identity.name;
   }
-  const data=await readState(),soldier=(data.soldiers||[]).find(s=>String(provider==='discord'?s.discordId||'':s.robloxId||'')===identity.providerId);
+  const data=await readState(),soldier=(data.soldiers||[]).find(s=>String(s.discordId||'')===identity.providerId);
   let user=soldier?(data.users||[]).find(u=>u.id===soldier.userId||u.soldierId===soldier.id):null;
   if(!user)user=(data.users||[]).find(u=>String(u.authLinks?.[provider]||'')===identity.providerId);
   if(!user)return res.redirect('/?authError=not_linked');
   if(user.role==='Soldier'||user.soldierId){
    const linkedSoldier=(data.soldiers||[]).find(s=>s.id===(user.soldierId||soldier?.id));
-   if(!linkedSoldier||!linkedSoldier.robloxId||!linkedSoldier.discordId)return res.redirect('/?authError=soldier_links_incomplete');
-   if(String(linkedSoldier[provider==='discord'?'discordId':'robloxId'])!==identity.providerId)return res.redirect('/?authError=not_linked');
+   if(!linkedSoldier||!linkedSoldier.robloxId)return res.redirect('/?authError=soldier_links_incomplete');
+   if(String(linkedSoldier.discordId||'')!==identity.providerId)return res.redirect('/?authError=not_linked');
   }
   issueSession(res,user);res.redirect('/');
  }catch(err){console.error('[OAUTH_CALLBACK]',provider,err.message);res.redirect('/?authError=oauth_failed');}
