@@ -234,9 +234,15 @@ app.post('/api/citizen/register',async(req,res)=>{
   const robloxId=String(req.body?.robloxId||''),discordId=String(req.body?.discordId||''),roblox=req.body?.roblox,discord=req.body?.discord;
   if(!/^\d{5,20}$/.test(robloxId)||!/^\d{17,20}$/.test(discordId)||String(roblox?.id)!==robloxId||String(discord?.id)!==discordId)return res.status(400).json({error:'Verify your Roblox and Discord IDs before creating a citizen account.'});
   if((state.citizenRegistry||[]).some(p=>p.roblox?.id===robloxId||p.discord?.id===discordId))return res.status(409).json({error:'One of these Roblox or Discord accounts is already connected.'});
+  if(!process.env.DISCORD_BOT_TOKEN)return res.status(503).json({error:'Discord profile verification is not configured. Add DISCORD_BOT_TOKEN to Render Environment.'});
+  const [rr,dr]=await Promise.all([fetch('https://users.roblox.com/v1/users/'+encodeURIComponent(robloxId)),fetch('https://discord.com/api/v10/users/'+encodeURIComponent(discordId),{headers:{Authorization:'Bot '+process.env.DISCORD_BOT_TOKEN}})]);
+  const [rp,dp]=await Promise.all([rr.json(),dr.json()]);
+  if(!rr.ok||!rp.name||!dr.ok||!dp.id)return res.status(400).json({error:'Roblox or Discord account could not be independently verified.'});
+  const verifiedRoblox={id:robloxId,username:rp.name,displayName:rp.displayName||rp.name,profileUrl:'https://www.roblox.com/users/'+robloxId+'/profile'};
+  const verifiedDiscord={id:discordId,username:dp.global_name||dp.username,displayName:dp.global_name||dp.username,profileUrl:'https://discord.com/users/'+discordId};
   const user={id:randomBytes(16).toString('hex'),username,display:username,role:'Citizen',permissions:[],roleIds:[],accountType:'citizen',createdAt:new Date().toISOString(),passwordHash:await hashPassword(password)};
   state.users.push(user);state.citizenRegistry=Array.isArray(state.citizenRegistry)?state.citizenRegistry:[];
-  state.citizenRegistry.push({id:randomBytes(16).toString('hex'),userId:user.id,roblox,discord,accountTypes:['Citizen'],createdAt:new Date().toISOString()});
+  state.citizenRegistry.push({id:randomBytes(16).toString('hex'),userId:user.id,roblox:verifiedRoblox,discord:verifiedDiscord,accountTypes:['Citizen'],createdAt:new Date().toISOString()});
   await writeState(state);issueSession(res,user);return res.status(201).json({user:publicUser(user)});
  }catch(err){console.error('[CITIZEN_REGISTER]',err);res.status(500).json({error:'Unable to create citizen account.'});}
 });
