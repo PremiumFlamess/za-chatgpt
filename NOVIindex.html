@@ -495,6 +495,12 @@ function bbEnsureLanguageControl(){
  if(group&&!group.querySelector('select[aria-label="Language"]'))group.insertAdjacentHTML('afterbegin',bbLanguageSelectHtml());
  const loginbox=root.querySelector('.loginbox');
  if(loginbox&&!loginbox.querySelector('select[aria-label="Language"]'))loginbox.insertAdjacentHTML('afterbegin','<div style="display:flex;justify-content:flex-end;margin-bottom:12px">'+bbLanguageSelectHtml()+'</div>');
+ root.querySelectorAll('select[aria-label="Language"]').forEach(sel=>{
+  const options=BB_LANGS.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('');
+  if(sel.options.length!==BB_LANGS.length)sel.innerHTML=options;
+  sel.value=lang;
+  sel.onchange=()=>bbSetLanguage(sel.value);
+ });
  bbTranslateRoot();
 }
 
