@@ -48,6 +48,17 @@ async function writeState(data) {
   const { error } = await supabase.from('app_state').upsert({ id: 1, data, updated_at: new Date().toISOString() }, { onConflict: 'id' });
   if (error) throw error;
 }
+
+function ensureParliamentData(state){
+ state.parliament=state.parliament&&typeof state.parliament==='object'?state.parliament:{};
+ const p=state.parliament;p.settings={partyApplicationsOpen:false,electionsOpen:false,electionsClosed:false,...(p.settings||{})};p.parties=Array.isArray(p.parties)?p.parties:[];p.partyRequests=Array.isArray(p.partyRequests)?p.partyRequests:[];p.ballots=Array.isArray(p.ballots)?p.ballots:[];p.seats=Array.isArray(p.seats)?p.seats:Array.from({length:25},(_,i)=>({id:'seat-'+(i+1),number:i+1,partyId:null,citizenRegistryId:null}));p.seats=Array.from({length:25},(_,i)=>p.seats.find(x=>x.number===i+1)||{id:'seat-'+(i+1),number:i+1,partyId:null,citizenRegistryId:null});p.officers={speaker:null,deputyLeft:null,deputyRight:null,...(p.officers||{})};state.roles=Array.isArray(state.roles)?state.roles:[];
+ const roles=[{id:'parl-speaker',name:'President of Parliament',ministries:['parliament'],permissions:['parliament.manage','parliament.assign','parliament.view']},{id:'parl-deputy-speaker',name:'Deputy President of Parliament',ministries:['parliament'],permissions:['parliament.manage','parliament.assign','parliament.view']},{id:'parl-mp',name:'Member of Parliament',ministries:['parliament'],permissions:['parliament.view']},{id:'parl-party-leader',name:'Political Party Leader',ministries:['parliament'],permissions:['parliament.party.manage','parliament.view']}];
+ for(const role of roles)if(!state.roles.some(x=>x.id===role.id))state.roles.push(role);return p;
+}
+function citizenRecordForUser(state,id){return (state.citizenRegistry||[]).find(x=>x.userId===id)||null;}
+function parliamentPositionForUser(state,id){return citizenRecordForUser(state,id)?.parliamentPosition||null;}
+function citizenProfileForParliament(state,r){const u=(state.users||[]).find(x=>x.id===r.userId),rb=r.roblox||{},dc=r.discord||{};return {id:r.id,username:u?.username||'',roblox:{id:rb.id||'',username:rb.username||'',avatarUrl:rb.avatarUrl||''},discord:{id:dc.id||'',username:dc.username||dc.displayName||'',avatarUrl:dc.avatarUrl||''},position:r.parliamentPosition||null};}
+
 function publicUser(user) {
   return {
     id: user.id,
@@ -86,6 +97,7 @@ async function auth(req, res, next) {
     const state = await readState();
     const user = state.users.find(u => u.id === payload.userId);
     if (!user) return res.status(401).json({ error: 'Account no longer exists. Please sign in again.' });
+    ensureParliamentData(state);
     req.state = state;
     req.user = publicUser(user);
     req.rawUser = user;
@@ -186,6 +198,13 @@ app.get('/api/public', async (_req, res) => {
     res.status(500).json({ error: 'Public announcements are temporarily unavailable.' });
   }
 });
+
+app.get('/api/parliament/public',async(_req,res)=>{try{const st=await readState(),p=ensureParliamentData(st),find=id=>(st.citizenRegistry||[]).find(x=>x.id===id),seats=p.seats.map(x=>({...x,member:find(x.citizenRegistryId)?citizenProfileForParliament(st,find(x.citizenRegistryId)):null})),officers={};for(const k of ['speaker','deputyLeft','deputyRight']){const x=find(p.officers[k]);officers[k]=x?citizenProfileForParliament(st,x):null;}res.json({parties:p.parties.filter(x=>x.status==='approved').map(x=>({id:x.id,name:x.name,color:x.color})),seats,officers});}catch(e){console.error('[PARLIAMENT_PUBLIC]',e);res.status(500).json({error:'Parliament data unavailable.'});}});
+app.post('/api/parliament/party',auth,async(req,res)=>{try{const st=req.state,p=ensureParliamentData(st);if(!(req.rawUser.accountType==='citizen'||req.rawUser.role==='Citizen'))return res.status(403).json({error:'Citizen account required.'});if(!p.settings.partyApplicationsOpen)return res.status(403).json({error:'Party applications are closed.'});const rec=citizenRecordForUser(st,req.user.id);if(!rec)return res.status(403).json({error:'Verified citizen identity required.'});const name=String(req.body?.name||'').trim().slice(0,80),color=String(req.body?.color||'');if(name.length<3||!/^#[0-9a-fA-F]{6}$/.test(color))return res.status(400).json({error:'Enter a party name and valid colour.'});if(p.parties.some(x=>x.leaderRegistryId===rec.id)||p.partyRequests.some(x=>x.leaderRegistryId===rec.id&&x.status==='pending'))return res.status(409).json({error:'You already have a party request.'});const party={id:randomBytes(12).toString('hex'),name,color,leaderRegistryId:rec.id,leaderUserId:req.user.id,members:[rec.id],status:'pending',createdAt:new Date().toISOString()};p.parties.push(party);p.partyRequests.push({id:randomBytes(12).toString('hex'),partyId:party.id,type:'create',status:'pending',createdAt:new Date().toISOString()});await writeState(st);res.status(201).json({ok:true});}catch(e){console.error('[PARLIAMENT_PARTY]',e);res.status(500).json({error:'Unable to submit party request.'});}});
+app.post('/api/admin/parliament/party/:id/decision',auth,async(req,res)=>{try{if(!req.isMainAdmin)return res.status(403).json({error:'Main administrator only.'});const st=req.state,p=ensureParliamentData(st),party=p.parties.find(x=>x.id===req.params.id);if(!party)return res.status(404).json({error:'Party not found.'});const decision=String(req.body?.decision||'');if(!['approved','rejected'].includes(decision))return res.status(400).json({error:'Invalid decision.'});party.status=decision;party.reviewedAt=new Date().toISOString();party.reviewedBy=req.user.username;const leader=st.users.find(x=>x.id===party.leaderUserId);if(leader){leader.roleIds=Array.isArray(leader.roleIds)?leader.roleIds.filter(x=>x!=='parl-party-leader'):[];if(decision==='approved')leader.roleIds.push('parl-party-leader');}await writeState(st);res.json({ok:true});}catch(e){console.error('[PARLIAMENT_REVIEW]',e);res.status(500).json({error:'Unable to review party.'});}});
+app.put('/api/admin/parliament',auth,async(req,res)=>{try{if(!req.isMainAdmin)return res.status(403).json({error:'Main administrator only.'});const st=req.state,p=ensureParliamentData(st),inc=req.body?.parliament;if(!inc||!Array.isArray(inc.seats)||inc.seats.length!==25)return res.status(400).json({error:'Exactly 25 seats are required.'});const ids=new Set((st.citizenRegistry||[]).map(x=>x.id)),partyIds=new Set(p.parties.filter(x=>x.status==='approved').map(x=>x.id));p.seats=inc.seats.map((x,i)=>{const citizenRegistryId=x.citizenRegistryId||null,partyId=x.partyId||null;if(citizenRegistryId&&!ids.has(citizenRegistryId))throw Error('Unverified citizen selected.');if(partyId&&!partyIds.has(partyId))throw Error('Party is not approved.');return {id:'seat-'+(i+1),number:i+1,citizenRegistryId,partyId};});p.officers={speaker:inc.officers?.speaker||null,deputyLeft:inc.officers?.deputyLeft||null,deputyRight:inc.officers?.deputyRight||null};for(const id of Object.values(p.officers))if(id&&!ids.has(id))throw Error('Officers must be verified citizens.');p.settings={...p.settings,...(inc.settings||{})};const pos=new Map();for(const x of p.seats)if(x.citizenRegistryId)pos.set(x.citizenRegistryId,'Member of Parliament');if(p.officers.speaker)pos.set(p.officers.speaker,'President of Parliament');if(p.officers.deputyLeft)pos.set(p.officers.deputyLeft,'Deputy President of Parliament');if(p.officers.deputyRight)pos.set(p.officers.deputyRight,'Deputy President of Parliament');for(const rec of st.citizenRegistry||[]){rec.parliamentPosition=pos.get(rec.id)||null;const u=st.users.find(x=>x.id===rec.userId);if(u){u.roleIds=Array.isArray(u.roleIds)?u.roleIds.filter(x=>!['parl-speaker','parl-deputy-speaker','parl-mp'].includes(x)):[];if(rec.parliamentPosition==='President of Parliament')u.roleIds.push('parl-speaker');else if(rec.parliamentPosition==='Deputy President of Parliament')u.roleIds.push('parl-deputy-speaker');else if(rec.parliamentPosition==='Member of Parliament')u.roleIds.push('parl-mp');}}await writeState(st);res.json({ok:true});}catch(e){console.error('[PARLIAMENT_SAVE]',e);res.status(400).json({error:e.message||'Unable to save Parliament.'});}});
+app.post('/api/parliament/assign-member',auth,async(req,res)=>{try{const st=req.state,pos=parliamentPositionForUser(st,req.user.id);if(!req.isMainAdmin&&!['President of Parliament','Deputy President of Parliament'].includes(pos))return res.status(403).json({error:'Only Main Admin, President or Deputy President may assign MP status.'});const rec=(st.citizenRegistry||[]).find(x=>x.id===String(req.body?.citizenRegistryId||''));if(!rec)return res.status(404).json({error:'Citizen not found.'});rec.parliamentPosition='Member of Parliament';const u=st.users.find(x=>x.id===rec.userId);if(u){u.roleIds=Array.isArray(u.roleIds)?u.roleIds.filter(x=>!['parl-speaker','parl-deputy-speaker','parl-mp'].includes(x)):[];u.roleIds.push('parl-mp');}await writeState(st);res.json({ok:true});}catch(e){console.error('[PARLIAMENT_ASSIGN]',e);res.status(500).json({error:'Unable to assign position.'});}});
+
 app.post('/api/login', async (req, res) => {
   try {
     const username = String(req.body?.username || '').trim().toLowerCase();
@@ -360,7 +379,7 @@ app.get('/api/state', auth, (req, res) => {
   const copy = structuredClone(req.state);
   if (!req.isMainAdmin && req.rawUser.role!=='Royal Family') { copy.citizenRegistry=[];copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id); }
   copy.users = copy.users.map(u => {
-    if (req.isMainAdmin) return u;
+    if (req.isMainAdmin) { const {password,passwordHash,...safe}=u; return {...safe,hasPassword:!!(password||passwordHash)}; }
     const { password, passwordHash, ...safe } = u;
     return safe;
   });
@@ -379,8 +398,8 @@ app.put('/api/state', auth, async (req, res) => {
     if ((nextState.roles || []).some(role => (role.permissions || []).includes('users.manage'))) {
       return res.status(400).json({ error: 'Account management cannot be granted through roles.' });
     }
-    const validMinistries = new Set(['defence','foreign','economy','finance','propaganda','government','stateadmin']);
-    const validPermissions = new Set(['*','announcements.manage','finance.manage','propaganda.manage','government.internal','soldiers.view','soldiers.manage','trainings.manage','deployments.manage','brigades.manage','ranks.manage','audit.view']);
+    const validMinistries = new Set(['defence','foreign','economy','finance','propaganda','government','stateadmin','parliament']);
+    const validPermissions = new Set(['*','announcements.manage','finance.manage','propaganda.manage','government.internal','soldiers.view','soldiers.manage','trainings.manage','deployments.manage','brigades.manage','ranks.manage','audit.view','parliament.manage','parliament.assign','parliament.view','parliament.party.manage']);
     if ((nextState.roles || []).some(role => !role.id || !String(role.name || '').trim() || !Array.isArray(role.ministries) || !role.ministries.length || role.ministries.some(m => !validMinistries.has(m)) || !Array.isArray(role.permissions) || !role.permissions.length || role.permissions.some(p => !validPermissions.has(p)))) {
       return res.status(400).json({ error: 'Role definition is invalid.' });
     }
@@ -408,6 +427,7 @@ app.put('/api/state', auth, async (req, res) => {
       const oldUsers = new Map(req.state.users.map(u => [u.id, u]));
       for (const user of nextState.users) {
         const oldUser = oldUsers.get(user.id);
+        if (oldUser?.passwordHash && !user.passwordHash) user.passwordHash = oldUser.passwordHash;
         if (typeof user.password === 'string' && user.password.length) {
           if (!oldUser || user.password !== oldUser.password || user.passwordHash !== oldUser.passwordHash) {
             user.passwordHash = await hashPassword(user.password);
