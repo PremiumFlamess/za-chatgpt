@@ -57,7 +57,7 @@ function ensureParliamentData(state){
 }
 function citizenRecordForUser(state,id){return (state.citizenRegistry||[]).find(x=>x.userId===id)||null;}
 function parliamentPositionForUser(state,id){return citizenRecordForUser(state,id)?.parliamentPosition||null;}
-function citizenProfileForParliament(state,r){const u=(state.users||[]).find(x=>x.id===r.userId),rb=r.roblox||{},dc=r.discord||{};return {id:r.id,username:u?.username||'',roblox:{id:rb.id||'',username:rb.username||'',avatarUrl:rb.avatarUrl||''},discord:{id:dc.id||'',username:dc.username||dc.displayName||'',avatarUrl:dc.avatarUrl||''},position:r.parliamentPosition||null};}
+function citizenProfileForParliament(state,r){const u=(state.users||[]).find(x=>x.id===r.userId),rb=r.roblox||{},dc=r.discord||{};return {id:r.id,username:u?.username||'',roblox:{id:rb.id||'',username:rb.username||'',avatarUrl:rb.avatarUrl||'',profileUrl:'https://www.roblox.com/users/'+(rb.id||'')+'/profile'},discord:{id:dc.id||'',username:dc.username||dc.displayName||'',avatarUrl:dc.avatarUrl||'',profileUrl:'https://discord.com/users/'+(dc.id||'')},position:r.parliamentPosition||null};}
 
 function publicUser(user) {
   return {
