@@ -771,7 +771,7 @@ function removeUser(id){if(!bbIsAdmin())return;const u=db.users.find(x=>x.id===i
 // Public landing page is the default. Keep the legacy Defence UI intact behind its ministry entry.
 publicHome();
 bbLoadPublic('all');
-document.addEventListener('click',function(e){const el=e.target.closest('button,a,[role=button]');if(!el||el.disabled)return;const label=(el.innerText||el.getAttribute('aria-label')||el.getAttribute('title')||el.tagName).trim().replace(/\s+/g,' ').slice(0,120);if(label)fetch('/api/audit-event',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({action:'UI_CLICK',details:label})}).catch(()=>{});});
+document.addEventListener('click',function(e){const el=e.target.closest('button,a,[role=button]');if(!me||!el||el.disabled)return;const label=(el.innerText||el.getAttribute('aria-label')||el.getAttribute('title')||el.tagName).trim().replace(/\s+/g,' ').slice(0,120);if(label)fetch('/api/audit-event',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({action:'UI_CLICK',details:label})}).catch(()=>{});});
 
 if(!sessionStorage.getItem('bb_visit_counted')){sessionStorage.setItem('bb_visit_counted','1');fetch('/api/visit',{method:'POST',credentials:'same-origin'}).catch(()=>{});}
 
