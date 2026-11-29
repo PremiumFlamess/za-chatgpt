@@ -58,6 +58,7 @@ function publicUser(user) {
     permissions: Array.isArray(user.permissions) ? user.permissions : [],
     soldierId: user.soldierId || null,
     isMainAdmin: user.id === MAIN_ADMIN_USER_ID
+    accountType: user.accountType || null
   };
 }
 async function verifyPassword(password, user) {
@@ -296,7 +297,7 @@ app.post('/api/logout', (_req, res) => {
 });
 app.get('/api/state', auth, (req, res) => {
   const copy = structuredClone(req.state);
-  copy.users = copy.users.map(u => {
+  if (!req.isMainAdmin) copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);\n  copy.users = copy.users.map(u => {
     if (req.isMainAdmin) return u;
     const { password, passwordHash, ...safe } = u;
     return safe;
