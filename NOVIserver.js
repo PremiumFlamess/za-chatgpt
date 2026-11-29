@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 import { createClient } from '@supabase/supabase-js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scrypt as scryptCallback, timingSafeEqual, randomBytes } from 'node:crypto';
+import { scrypt as scryptCallback, timingSafeEqual, randomBytes, createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import bcrypt from 'bcryptjs';
 
@@ -207,6 +207,88 @@ app.post('/api/login', async (req, res) => {
     console.error('[LOGIN_ERROR]', err);
     res.status(500).json({ error: 'Unable to sign in right now.' });
   }
+});
+
+function issueSession(res,user){
+ const token=jwt.sign({userId:user.id},SESSION_SECRET,{expiresIn:'12h',issuer:'balkan-borders-rp'});
+ res.cookie('bb_session',token,{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:43200000,path:'/'});
+ res.clearCookie('mo_session',{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/'});
+}
+app.post('/api/citizen/register',async(req,res)=>{
+ try{
+  const username=String(req.body?.username||'').trim(),password=String(req.body?.password||'');
+  if(!/^[a-zA-Z0-9_.-]{3,24}$/.test(username))return res.status(400).json({error:'Username must be 3–24 characters (letters, numbers, . _ -).'});
+  if(password.length<8)return res.status(400).json({error:'Password must contain at least 8 characters.'});
+  const state=await readState();if(state.users.some(u=>String(u.username||'').toLowerCase()===username.toLowerCase()))return res.status(409).json({error:'Username is already taken.'});
+  const user={id:randomBytes(16).toString('hex'),username,display:username,role:'Citizen',permissions:[],roleIds:[],accountType:'citizen',createdAt:new Date().toISOString(),passwordHash:await hashPassword(password)};
+  state.users.push(user);await writeState(state);issueSession(res,user);return res.status(201).json({user:publicUser(user)});
+ }catch(err){console.error('[CITIZEN_REGISTER]',err);res.status(500).json({error:'Unable to create citizen account.'});}
+});
+app.get('/api/citizen/questions',async(_req,res)=>{
+ try{const state=await readState();const questions=Array.isArray(state.citizenApplicationQuestions)?state.citizenApplicationQuestions:defaultCitizenQuestions();res.json({questions:questions.filter(q=>q&&q.active!==false).map(q=>({id:q.id,label:q.label,required:q.required!==false,type:q.type==='textarea'?'textarea':'text'}))});}
+ catch(err){console.error('[CITIZEN_QUESTIONS]',err);res.status(500).json({error:'Unable to load application questions.'});}
+});
+function defaultCitizenQuestions(){return [
+ {id:'why',label:'Why do you want to join the Royal Serbian Armed Forces?',required:true,type:'textarea',active:true},
+ {id:'experience',label:'Do you have previous military or roleplay experience?',required:true,type:'textarea',active:true},
+ {id:'availability',label:'When are you usually available?',required:true,type:'text',active:true}
+];}
+app.post('/api/citizen/applications',auth,async(req,res)=>{
+ try{
+  if(req.user.role!=='Citizen'&&req.rawUser.accountType!=='citizen')return res.status(403).json({error:'Citizen account required.'});
+  const state=req.state,questions=(Array.isArray(state.citizenApplicationQuestions)?state.citizenApplicationQuestions:defaultCitizenQuestions()).filter(q=>q&&q.active!==false);
+  const answers=req.body?.answers||{};
+  for(const q of questions)if(q.required!==false&&!String(answers[q.id]||'').trim())return res.status(400).json({error:'Please answer: '+q.label});
+  state.citizenApplications=Array.isArray(state.citizenApplications)?state.citizenApplications:[];
+  if(state.citizenApplications.some(a=>a.userId===req.user.id&&a.status==='pending'))return res.status(409).json({error:'You already have a pending army application.'});
+  const application={id:randomBytes(16).toString('hex'),userId:req.user.id,username:req.user.username,answers:Object.fromEntries(questions.map(q=>[q.id,String(answers[q.id]||'').trim().slice(0,5000)])),status:'pending',submittedAt:new Date().toISOString()};
+  state.citizenApplications.unshift(application);await writeState(state);res.status(201).json({ok:true,application:{id:application.id,status:application.status}});
+ }catch(err){console.error('[CITIZEN_APPLICATION]',err);res.status(500).json({error:'Unable to submit application.'});}
+});
+function oauthConfig(provider){
+ if(provider==='discord')return {clientId:process.env.DISCORD_CLIENT_ID,secret:process.env.DISCORD_CLIENT_SECRET,redirect:process.env.DISCORD_REDIRECT_URI,authorize:'https://discord.com/oauth2/authorize',token:'https://discord.com/api/oauth2/token'};
+ if(provider==='roblox')return {clientId:process.env.ROBLOX_CLIENT_ID,secret:process.env.ROBLOX_CLIENT_SECRET,redirect:process.env.ROBLOX_REDIRECT_URI,authorize:'https://apis.roblox.com/oauth/v1/authorize',token:'https://apis.roblox.com/oauth/v1/token'};
+ return null;
+}
+app.get('/auth/:provider',async(req,res)=>{
+ const provider=req.params.provider,config=oauthConfig(provider);
+ if(!config||!config.clientId||!config.secret||!config.redirect)return res.status(503).send('OAuth provider is not configured in Render environment variables.');
+ const verifier=randomBytes(32).toString('base64url'),state=randomBytes(24).toString('base64url');
+ const challenge=createHash('sha256').update(verifier).digest('base64url');
+ res.cookie('bb_oauth_tx',jwt.sign({provider,state,verifier},SESSION_SECRET,{expiresIn:'10m'}),{httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',maxAge:600000,path:'/'});
+ const url=new URL(config.authorize);url.searchParams.set('client_id',config.clientId);url.searchParams.set('redirect_uri',config.redirect);url.searchParams.set('response_type','code');url.searchParams.set('scope',provider==='discord'?'identify':'openid profile');url.searchParams.set('state',state);url.searchParams.set('code_challenge',challenge);url.searchParams.set('code_challenge_method','S256');
+ res.redirect(url.toString());
+});
+app.get('/auth/:provider/callback',async(req,res)=>{
+ const provider=req.params.provider,config=oauthConfig(provider),txToken=req.cookies.bb_oauth_tx;
+ const opts={httpOnly:true,secure:process.env.NODE_ENV==='production',sameSite:'lax',path:'/'};res.clearCookie('bb_oauth_tx',opts);
+ try{
+  if(!config||!txToken)return res.redirect('/?authError=oauth_setup');
+  const tx=jwt.verify(txToken,SESSION_SECRET);if(tx.provider!==provider||!req.query.state||req.query.state!==tx.state||!req.query.code)return res.redirect('/?authError=oauth_state');
+  const body=new URLSearchParams({client_id:config.clientId,client_secret:config.secret,grant_type:'authorization_code',code:String(req.query.code),redirect_uri:config.redirect,code_verifier:tx.verifier});
+  const tokenResponse=await fetch(config.token,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+  const tokenData=await tokenResponse.json();if(!tokenResponse.ok||!tokenData.access_token)throw new Error('OAuth token exchange failed');
+  let identity;
+  if(provider==='discord'){
+   const profileResponse=await fetch('https://discord.com/api/users/@me',{headers:{Authorization:'Bearer '+tokenData.access_token}});
+   identity=await profileResponse.json();if(!profileResponse.ok||!identity.id)throw new Error('Discord identity could not be verified');
+   identity.providerId=String(identity.id);identity.username=identity.global_name||identity.username;
+  }else{
+   const profileResponse=await fetch('https://apis.roblox.com/oauth/v1/userinfo',{headers:{Authorization:'Bearer '+tokenData.access_token}});
+   identity=await profileResponse.json();if(!profileResponse.ok||!identity.sub)throw new Error('Roblox identity could not be verified');
+   identity.providerId=String(identity.sub);identity.username=identity.preferred_username||identity.nickname||identity.name;
+  }
+  const data=await readState(),soldier=(data.soldiers||[]).find(s=>String(provider==='discord'?s.discordId||'':s.robloxId||'')===identity.providerId);
+  let user=soldier?(data.users||[]).find(u=>u.id===soldier.userId||u.soldierId===soldier.id):null;
+  if(!user)user=(data.users||[]).find(u=>String(u.authLinks?.[provider]||'')===identity.providerId);
+  if(!user)return res.redirect('/?authError=not_linked');
+  if(user.role==='Soldier'||user.soldierId){
+   const linkedSoldier=(data.soldiers||[]).find(s=>s.id===(user.soldierId||soldier?.id));
+   if(!linkedSoldier||!linkedSoldier.robloxId||!linkedSoldier.discordId)return res.redirect('/?authError=soldier_links_incomplete');
+   if(String(linkedSoldier[provider==='discord'?'discordId':'robloxId'])!==identity.providerId)return res.redirect('/?authError=not_linked');
+  }
+  issueSession(res,user);res.redirect('/');
+ }catch(err){console.error('[OAUTH_CALLBACK]',provider,err.message);res.redirect('/?authError=oauth_failed');}
 });
 app.post('/api/logout', (_req, res) => {
   const opts = { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/' };
