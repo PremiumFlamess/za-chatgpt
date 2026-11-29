@@ -420,6 +420,7 @@ app.put('/api/state', auth, async (req, res) => {
     const now=new Date().toISOString();
     for(const key of changed)nextState.audit.unshift({id:randomBytes(8).toString('hex'),user:req.user.username,action:'DATA_CHANGE',details:'Updated '+key,time:now,source:'server'});
     if(nextState.audit.length>10000)nextState.audit=nextState.audit.slice(0,10000);
+    nextState.siteStats=req.state.siteStats||nextState.siteStats||{totalVisits:0,daily:{}};
     await writeState(nextState);
     res.json({ ok: true });
   } catch (err) {
