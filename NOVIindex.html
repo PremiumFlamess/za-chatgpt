@@ -227,8 +227,9 @@ async function bbLookupRobloxAccount(){
  bbRobloxLookupTimer=setTimeout(async()=>{try{const r=await fetch('/api/roblox/user/'+encodeURIComponent(id));const d=await r.json();if(bbRobloxLookupValue!==id)return;if(!r.ok||!d.username)throw new Error(d.error||'Roblox account not found.');name.value=d.username;if(hint)hint.textContent='Loaded Roblox account: '+d.username;}catch(e){if(hint)hint.textContent=e.message||'Unable to load Roblox account.';}},450);
 }
 function saveSoldier(id){
- let roblox=document.getElementById('froblox').value.trim(),discord=document.getElementById('fdiscord').value.trim();
- if(!roblox||!discord)return toast('Unesi oba username-a.');
+ let roblox=document.getElementById('froblox').value.trim(),discord=document.getElementById('fdiscord').value.trim(),robloxId=(document.getElementById('frobloxid')?.value||'').trim();
+ if(!/^\d{5,20}$/.test(robloxId))return toast('Unesi validan Roblox User ID.');
+ if(!roblox||!discord)return toast('Proveri Roblox ID i unesi Discord username.');
  let old=db.soldiers.find(s=>s.id===id),soldierId=old?.id||crypto.randomUUID();
  let account=(old?.userId?db.users.find(u=>u.id===old.userId):null)||db.users.find(u=>u.soldierId===soldierId);
  let requestedUsername=(document.getElementById('fsoldieruser')?.value||'').trim();
