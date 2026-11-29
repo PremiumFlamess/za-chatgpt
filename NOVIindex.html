@@ -556,7 +556,7 @@ function render(){
  if(!me){publicHome();return;}
  if(me.accountType==='citizen'||me.role==='Citizen'){bbRenderCitizenPortal();return;}
  if(me.role==='Soldier'&&!me.isMainAdmin){renderSoldier();return;}
- if(activeMinistry&&!bbIsAdmin()&&!bbMembership(activeMinistry)&&!(activeMinistry==='finance'&&bbMembership('government')?.position==='Prime Minister'))activeMinistry=null;
+ if(activeMinistry&&!bbIsAdmin()&&me?.role!=='Royal Family'&&!bbMembership(activeMinistry)&&!(activeMinistry==='finance'&&bbMembership('government')?.position==='Prime Minister'))activeMinistry=null;
  if(!activeMinistry){bbMinistryChooser();return;}
  if(activeMinistry==='defence'){if(bbDefenceSection==='home'){bbDefenceHome();return;}if(bbDefenceSection==='notifications'){bbRenderDefenceNotifications();return;}bbOriginalRender();return;}
  if(activeMinistry==='stateadmin'){bbRenderStateAdministration();return;}
