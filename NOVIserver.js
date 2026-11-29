@@ -243,6 +243,7 @@ app.post('/api/citizen/register',async(req,res)=>{
   const user={id:randomBytes(16).toString('hex'),username,display:username,role:'Citizen',permissions:[],roleIds:[],accountType:'citizen',createdAt:new Date().toISOString(),passwordHash:await hashPassword(password)};
   state.users.push(user);state.citizenRegistry=Array.isArray(state.citizenRegistry)?state.citizenRegistry:[];
   state.citizenRegistry.push({id:randomBytes(16).toString('hex'),userId:user.id,roblox:verifiedRoblox,discord:verifiedDiscord,accountTypes:['Citizen'],createdAt:new Date().toISOString()});
+  state.audit=Array.isArray(state.audit)?state.audit:[];state.audit.unshift({id:randomBytes(8).toString('hex'),user:username,action:'CITIZEN_REGISTER',details:verifiedRoblox.username+' · '+verifiedDiscord.username,time:new Date().toISOString()});
   await writeState(state);issueSession(res,user);return res.status(201).json({user:publicUser(user)});
  }catch(err){console.error('[CITIZEN_REGISTER]',err);res.status(500).json({error:'Unable to create citizen account.'});}
 });
@@ -297,7 +298,7 @@ app.post('/api/citizen/applications',auth,async(req,res)=>{
   state.citizenApplications=Array.isArray(state.citizenApplications)?state.citizenApplications:[];
   if(state.citizenApplications.some(a=>a.userId===req.user.id&&a.status==='pending'))return res.status(409).json({error:'You already have a pending army application.'});
   const application={id:randomBytes(16).toString('hex'),userId:req.user.id,username:req.user.username,answers:Object.fromEntries(questions.map(q=>[q.id,String(answers[q.id]||'').trim().slice(0,5000)])),status:'pending',submittedAt:new Date().toISOString()};
-  state.citizenApplications.unshift(application);await writeState(state);res.status(201).json({ok:true,application:{id:application.id,status:application.status}});
+  state.citizenApplications.unshift(application);state.audit=Array.isArray(state.audit)?state.audit:[];state.audit.unshift({id:randomBytes(8).toString('hex'),user:req.user.username,action:'ARMY_APPLICATION_SUBMITTED',details:'Citizen submitted an Army application',time:new Date().toISOString()});await writeState(state);res.status(201).json({ok:true,application:{id:application.id,status:application.status}});
  }catch(err){console.error('[CITIZEN_APPLICATION]',err);res.status(500).json({error:'Unable to submit application.'});}
 });
 function oauthConfig(provider){
