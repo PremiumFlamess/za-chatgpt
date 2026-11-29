@@ -173,6 +173,7 @@ function validateNonAdminChanges(req, nextState) {
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'balkan-borders-rp' }));
 app.post('/api/visit',async(req,res)=>{try{const state=await readState(),day=new Date().toISOString().slice(0,10);state.siteStats=state.siteStats||{totalVisits:0,daily:{}};state.siteStats.totalVisits=Number(state.siteStats.totalVisits||0)+1;state.siteStats.daily=state.siteStats.daily||{};state.siteStats.daily[day]=Number(state.siteStats.daily[day]||0)+1;await writeState(state);res.json({ok:true});}catch(err){console.error('[VISIT_TRACKING]',err);res.status(500).json({error:'Visit tracking unavailable.'});}});
+app.post('/api/audit-event',auth,async(req,res)=>{try{const state=req.state;state.audit=Array.isArray(state.audit)?state.audit:[];state.audit.unshift({id:randomBytes(8).toString('hex'),user:req.user.username,action:String(req.body?.action||'UI_ACTION').slice(0,60),details:String(req.body?.details||'').slice(0,200),time:new Date().toISOString(),source:'ui'});if(state.audit.length>10000)state.audit.length=10000;await writeState(state);res.json({ok:true});}catch(err){console.error('[AUDIT_EVENT]',err);res.status(500).json({error:'Unable to record audit event.'});}});
 app.get('/api/public', async (_req, res) => {
   try {
     const state = await readState();
@@ -334,7 +335,7 @@ app.get('/auth/:provider/callback',async(req,res)=>{
   const data=await readState(),soldier=(data.soldiers||[]).find(s=>String(s.discordId||'')===identity.providerId);
   let user=soldier?(data.users||[]).find(u=>u.id===soldier.userId||u.soldierId===soldier.id):null;
   if(!user)user=(data.users||[]).find(u=>String(u.authLinks?.[provider]||'')===identity.providerId);
-  if(!user)return res.redirect('/?authError=not_linked');
+  if(!user||!(user.role==='Soldier'||user.soldierId))return res.redirect('/?authError=not_linked');
   if(user.role==='Soldier'||user.soldierId){
    const linkedSoldier=(data.soldiers||[]).find(s=>s.id===(user.soldierId||soldier?.id));
    if(!linkedSoldier||!linkedSoldier.robloxId)return res.redirect('/?authError=soldier_links_incomplete');
@@ -349,7 +350,7 @@ app.post('/api/logout', (_req, res) => {
 });
 app.get('/api/state', auth, (req, res) => {
   const copy = structuredClone(req.state);
-  if (!req.isMainAdmin) copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);
+  if (!req.isMainAdmin && req.rawUser.role!=='Royal Family') { copy.citizenRegistry=[];copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id); }
   copy.users = copy.users.map(u => {
     if (req.isMainAdmin) return u;
     const { password, passwordHash, ...safe } = u;
