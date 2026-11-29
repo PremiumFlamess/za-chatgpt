@@ -193,8 +193,8 @@ function soldierModal(id){
  let account=s.userId?db.users.find(u=>u.id===s.userId):db.users.find(u=>u.soldierId===s.id);
  openModal(id?'Upravljanje vojnikom':'Registracija vojnika',
  `<div class="formgrid">
- <div class="field"><label>Roblox username *</label><input id="froblox" value="${esc(s.roblox)}" required></div>
- <div class="field"><label>Discord username *</label><input id="fdiscord" value="${esc(s.discord)}" required></div><div class="field"><label>Discord User ID (OAuth)</label><input id="fdiscordid" value="${esc(s.discordId||'')}" placeholder="Discord numeric ID"></div><div class="field"><label>Roblox User ID (OAuth)</label><input id="frobloxid" value="${esc(s.robloxId||'')}" placeholder="Roblox numeric ID"></div>
+ <div class="field"><label>Roblox username (auto-loaded)</label><input id="froblox" value="${esc(s.roblox)}" placeholder="Loaded from Roblox ID" readonly required></div>
+ <div class="field"><label>Discord username *</label><input id="fdiscord" value="${esc(s.discord)}" required></div><div class="field"><label>Discord User ID (OAuth)</label><input id="fdiscordid" value="${esc(s.discordId||'')}" placeholder="Discord numeric ID"></div><div class="field"><label>Roblox User ID *</label><input id="frobloxid" value="${esc(s.robloxId||'')}" placeholder="Enter numeric Roblox ID" inputmode="numeric" oninput="bbLookupRobloxAccount()" required><small class="hint" id="robloxLookupHint">Enter the numeric ID; the Roblox username will load automatically.</small></div>
  <div class="field"><label>Military rank</label><select id="frank">${db.ranks.map(r=>`<option ${r===s.rank?'selected':''}>${esc(r)}</option>`).join('')}</select></div>
  <div class="field"><label>Points</label><input id="fpoints" type="number" min="0" value="${s.points||0}"></div>
  <div class="field"><label>Brigade</label><select id="fbrigade"><option value="">— Unassigned —</option>${db.brigades.map(b=>`<option ${b.name===s.brigade?'selected':''}>${esc(b.name)}</option>`).join('')}</select></div>
@@ -217,6 +217,14 @@ function makeSoldierPassword(){
  const chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';let out='';
  for(let i=0;i<12;i++)out+=chars[crypto.getRandomValues(new Uint32Array(1))[0]%chars.length];
  return out;
+}
+let bbRobloxLookupTimer=null,bbRobloxLookupValue='';
+async function bbLookupRobloxAccount(){
+ const id=(document.getElementById('frobloxid')?.value||'').trim(),name=document.getElementById('froblox'),hint=document.getElementById('robloxLookupHint');
+ if(!name)return;name.value='';if(bbRobloxLookupTimer)clearTimeout(bbRobloxLookupTimer);
+ if(!/^\\d{5,20}$/.test(id)){if(hint)hint.textContent='Enter a valid numeric Roblox User ID.';return;}
+ if(hint)hint.textContent='Looking up Roblox account…';bbRobloxLookupValue=id;
+ bbRobloxLookupTimer=setTimeout(async()=>{try{const r=await fetch('/api/roblox/user/'+encodeURIComponent(id));const d=await r.json();if(bbRobloxLookupValue!==id)return;if(!r.ok||!d.username)throw new Error(d.error||'Roblox account not found.');name.value=d.username;if(hint)hint.textContent='Loaded Roblox account: '+d.username;}catch(e){if(hint)hint.textContent=e.message||'Unable to load Roblox account.';}},450);
 }
 function saveSoldier(id){
  let roblox=document.getElementById('froblox').value.trim(),discord=document.getElementById('fdiscord').value.trim();
@@ -531,7 +539,7 @@ function bbDeleteCitizenQuestion(id){if(!bbIsAdmin())return;db.citizenApplicatio
 function bbSaveCitizenQuestions(){if(!bbIsAdmin())return;db.citizenApplicationQuestions=(db.citizenApplicationQuestions||[]).map(q=>({...q,label:document.getElementById('citq_'+q.id)?.value.trim()||q.label,required:!!document.getElementById('citreq_'+q.id)?.checked,active:!!document.getElementById('citactive_'+q.id)?.checked}));save();toast('Application questions saved.');bbCitizenAdminPanel();}
 function bbSaveCitizenApplication(id){if(!bbIsAdmin())return;const a=(db.citizenApplications||[]).find(x=>x.id===id);if(!a)return;a.status=document.getElementById('citstatus_'+id).value;a.adminNote=document.getElementById('citnote_'+id).value;log('CITIZEN_APPLICATION_REVIEW',a.username+' · '+a.status);save();bbCitizenAdminPanel();}
 function bbShowLogin(){
- document.getElementById('root').innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg" alt="Serbian coat of arms"></div><h1>Balkan Borders RP</h1><p>${bbT('KINGDOM OF SERBIA · STAFF ACCESS')}</p></div><form onsubmit="login(event)"><div class="field"><label>${bbT('Username')}</label><input id="loginuser" autocomplete="username" required></div><div class="field"><label>${bbT('Password')}</label><input id="loginpass" type="password" autocomplete="current-password" required></div><button class="btn primary">${bbT('Sign in')}</button></form><div style="display:grid;gap:9px;margin-top:12px"><a class="btn" style="text-align:center;text-decoration:none" href="/auth/discord">Continue with Discord</a><a class="btn" style="text-align:center;text-decoration:none" href="/auth/roblox">Continue with Roblox</a></div><p class="muted" style="text-align:center;margin-top:14px"><a href="#" onclick="publicHome();return false">${bbT('← Back to public portal')}</a></p><div class="coming">${bbT('CITIZEN ACCOUNT · COMING SOON')}</div></div></div>`;
+ document.getElementById('root').innerHTML=`<div class="login"><div class="loginbox"><div class="loginbrand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg" alt="Serbian coat of arms"></div><h1>Balkan Borders RP</h1><p>${bbT('KINGDOM OF SERBIA · STAFF ACCESS')}</p></div><form onsubmit="login(event)"><div class="field"><label>${bbT('Username')}</label><input id="loginuser" autocomplete="username" required></div><div class="field"><label>${bbT('Password')}</label><input id="loginpass" type="password" autocomplete="current-password" required></div><button class="btn primary">${bbT('Sign in')}</button></form><div style="display:grid;gap:9px;margin-top:12px"><a class="btn" style="text-align:center;text-decoration:none" href="/auth/discord">Continue with Discord</a></div><p class="muted" style="text-align:center;margin-top:14px"><a href="#" onclick="publicHome();return false">${bbT('← Back to public portal')}</a></p><div class="coming">${bbT('CITIZEN ACCOUNT · COMING SOON')}</div></div></div>`;
 }
 function has(p){if(!me)return false;if(p==='users.manage')return bbIsAdmin();if(bbIsAdmin()||(me.permissions||[]).includes('*')||(me.permissions||[]).includes(p))return true;const membership=activeMinistry?bbMembership(activeMinistry):null;return !!membership&&(membership.permissions||[]).includes('*')||(!!membership&&(membership.permissions||[]).includes(p));}
 function isRoyal(){return bbIsAdmin();}
@@ -741,7 +749,7 @@ function removeUser(id){if(!bbIsAdmin())return;const u=db.users.find(x=>x.id===i
 publicHome();
 bbLoadPublic('all');
 const bbAuthError=new URLSearchParams(location.search).get('authError');
-if(bbAuthError){history.replaceState({},'',location.pathname);setTimeout(()=>{bbShowLogin();toast(({oauth_setup:'OAuth app is not configured on Render.',oauth_state:'Security check failed. Please retry.',not_linked:'This Discord/Roblox identity is not linked to a military account.',soldier_links_incomplete:'Main Admin must link both Roblox and Discord IDs to this soldier.',oauth_failed:'OAuth sign-in failed. Check provider settings.'})[bbAuthError]||'Sign-in could not be completed.');},0);}
+if(bbAuthError){history.replaceState({},'',location.pathname);setTimeout(()=>{bbShowLogin();toast(({oauth_setup:'Discord OAuth is not configured on Render.',oauth_state:'Security check failed. Please retry.',not_linked:'This Discord identity is not linked to a military account.',soldier_links_incomplete:'Main Admin must link a Roblox ID to this soldier.',oauth_failed:'OAuth sign-in failed. Check provider settings.'})[bbAuthError]||'Sign-in could not be completed.');},0);}
 
 </script>
 </body>
