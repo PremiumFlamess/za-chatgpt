@@ -57,7 +57,7 @@ function publicUser(user) {
     roleIds: Array.isArray(user.roleIds) ? user.roleIds : [],
     permissions: Array.isArray(user.permissions) ? user.permissions : [],
     soldierId: user.soldierId || null,
-    isMainAdmin: user.id === MAIN_ADMIN_USER_ID
+    isMainAdmin: user.id === MAIN_ADMIN_USER_ID,
     accountType: user.accountType || null
   };
 }
