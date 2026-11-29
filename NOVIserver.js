@@ -264,7 +264,7 @@ app.post('/api/admin/citizen-registry/:id/account',auth,async(req,res)=>{
   if(type==='Army'){
    const soldier=(state.soldiers||[]).find(x=>x.id===linkedId);if(!soldier)return res.status(404).json({error:'Army soldier account was not found.'});
    if(soldier.citizenRegistryId&&soldier.citizenRegistryId!==record.id)return res.status(409).json({error:'This soldier account is already linked.'});
-   record.soldierId=soldier.id;soldier.citizenRegistryId=record.id;const su=(state.users||[]).find(u=>u.id===soldier.userId||u.soldierId===soldier.id);if(su){record.armyUserId=su.id;su.identityLinks={...(su.identityLinks||{}),robloxId:record.roblox.id,discordId:record.discord.id};}
+   record.soldierId=soldier.id;soldier.citizenRegistryId=record.id;soldier.robloxId=record.roblox.id;soldier.discordId=record.discord.id;soldier.roblox=record.roblox.username;soldier.discord=record.discord.username;const su=(state.users||[]).find(u=>u.id===soldier.userId||u.soldierId===soldier.id);if(su){record.armyUserId=su.id;su.identityLinks={...(su.identityLinks||{}),robloxId:record.roblox.id,discordId:record.discord.id};}
   }else if(type==='Government'){
    const gov=(state.users||[]).find(u=>u.id===linkedId),ok=gov&&(gov.role==='Government'||gov.role==='Royal Family'||gov.accountType==='government'||(state.ministryMembers||[]).some(x=>x.userId===gov.id&&x.ministry==='government'));
    if(!ok)return res.status(404).json({error:'Government account was not found.'});record.governmentUserId=gov.id;gov.identityLinks={...(gov.identityLinks||{}),robloxId:record.roblox.id,discordId:record.discord.id};
@@ -371,7 +371,7 @@ app.put('/api/state', auth, async (req, res) => {
     if ((nextState.roles || []).some(role => (role.permissions || []).includes('users.manage'))) {
       return res.status(400).json({ error: 'Account management cannot be granted through roles.' });
     }
-    const validMinistries = new Set(['defence','foreign','economy','finance','propaganda','government']);
+    const validMinistries = new Set(['defence','foreign','economy','finance','propaganda','government','stateadmin']);
     const validPermissions = new Set(['*','announcements.manage','finance.manage','propaganda.manage','government.internal','soldiers.view','soldiers.manage','trainings.manage','deployments.manage','brigades.manage','ranks.manage','audit.view']);
     if ((nextState.roles || []).some(role => !role.id || !String(role.name || '').trim() || !Array.isArray(role.ministries) || !role.ministries.length || role.ministries.some(m => !validMinistries.has(m)) || !Array.isArray(role.permissions) || !role.permissions.length || role.permissions.some(p => !validPermissions.has(p)))) {
       return res.status(400).json({ error: 'Role definition is invalid.' });
