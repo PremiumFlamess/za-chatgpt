@@ -671,7 +671,7 @@ function bbRenderStateAdministration(){
 }
 function bbManageCitizenRecord(id){
  if(!bbIsAdmin()&&me?.role!=='Royal Family')return toast('Royal Family access required.');const p=(db.citizenRegistry||[]).find(x=>x.id===id);if(!p)return;
- const soldiers=db.soldiers||[],gov=(db.users||[]).filter(u=>u.role==='Government'||u.role==='Royal Family'||u.accountType==='government');
+ const soldiers=db.soldiers||[],gov=(db.users||[]).filter(u=>u.role==='Government'||u.role==='Royal Family'||u.accountType==='government'||(db.ministryMembers||[]).some(x=>x.userId===u.id&&x.ministry==='government')||(db.roles||[]).some(r=>(u.roleIds||[]).includes(r.id)&&(r.ministries||[]).includes('government')));
  openModal('Manage linked citizen accounts','<p><b>Roblox:</b> '+bbEscape(p.roblox?.username)+' · <b>Discord:</b> '+bbEscape(p.discord?.username)+'</p><div class="field"><label>Account type</label><select id="citAccountType" onchange="bbCitizenAccountTypeChanged()"><option value="Citizen">Citizenship Account</option><option value="Army">Army Account</option><option value="Government">Government Account</option></select></div><div class="field" id="citLinkedAccountWrap"><label>Link existing account</label><select id="citLinkedAccount"><option value="">Select account…</option></select></div>','','<button class="btn" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="bbSaveCitizenAccountType(\''+id+'\')">Confirm</button>');
  window.__citizenLinkChoices={soldiers:soldiers.map(x=>({id:x.id,label:x.roblox+' · Army'})),government:gov.map(x=>({id:x.id,label:x.username+' · Government'}))};bbCitizenAccountTypeChanged();
 }
@@ -774,6 +774,9 @@ bbLoadPublic('all');
 document.addEventListener('click',function(e){const el=e.target.closest('button,a,[role=button]');if(!el||el.disabled)return;const label=(el.innerText||el.getAttribute('aria-label')||el.getAttribute('title')||el.tagName).trim().replace(/\s+/g,' ').slice(0,120);if(label)fetch('/api/audit-event',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({action:'UI_CLICK',details:label})}).catch(()=>{});});
 
 if(!sessionStorage.getItem('bb_visit_counted')){sessionStorage.setItem('bb_visit_counted','1');fetch('/api/visit',{method:'POST',credentials:'same-origin'}).catch(()=>{});}
+
+document.addEventListener('change',function(e){const el=e.target;if(!me||!el||!el.matches('input,select,textarea'))return;const label=(el.id||el.name||el.getAttribute('aria-label')||el.tagName).slice(0,100);fetch('/api/audit-event',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({action:'FIELD_CHANGE',details:label})}).catch(()=>{});});
+document.addEventListener('submit',function(e){if(!me)return;const form=e.target;fetch('/api/audit-event',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({action:'FORM_SUBMIT',details:(form.id||form.getAttribute('name')||'form').slice(0,100)})}).catch(()=>{});},true);
 const bbAuthError=new URLSearchParams(location.search).get('authError');
 if(bbAuthError){history.replaceState({},'',location.pathname);setTimeout(()=>{bbShowLogin();toast(({oauth_setup:'Discord OAuth is not configured on Render.',oauth_state:'Security check failed. Please retry.',not_linked:'This Discord identity is not linked to a military account.',soldier_links_incomplete:'Main Admin must link a Roblox ID to this soldier.',oauth_failed:'OAuth sign-in failed. Check provider settings.'})[bbAuthError]||'Sign-in could not be completed.');},0);}
 
