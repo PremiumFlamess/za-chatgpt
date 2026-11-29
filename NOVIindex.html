@@ -615,6 +615,7 @@ function bbEnterMinistry(id){
  if(!allowed)return toast('You do not have access to this ministry.');
  activeMinistry=id;
  if(id==='defence'){bbDefenceSection='home';render();return;}
+ if(id==='stateadmin'){window.__stateAdminView='home';render();return;}
  bbRenderMinistry(id);
 }
 function bbBackToMinistries(){activeMinistry=null;bbDefenceSection='home';render();}
