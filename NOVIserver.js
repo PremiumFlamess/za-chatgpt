@@ -402,7 +402,7 @@ app.post('/api/logout', (_req, res) => {
 });
 app.get('/api/state', auth, (req, res) => {
   const copy = structuredClone(req.state);
-  if (!req.isMainAdmin && req.rawUser.role!=='Royal Family') { copy.citizenRegistry=(copy.citizenRegistry||[]).filter(x=>x.userId===req.user.id);copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);if(copy.parliament){copy.parliament.ballots=[];copy.parliament.partyRequests=(copy.parliament.partyRequests||[]).filter(x=>x.userId===req.user.id);copy.parliament.parties=(copy.parliament.parties||[]).filter(x=>x.status==='approved'||x.leaderUserId===req.user.id);} }
+  if (!req.isMainAdmin && req.rawUser.role!=='Royal Family') { copy.citizenRegistry=(copy.citizenRegistry||[]).filter(x=>x.userId===req.user.id);copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);if(copy.parliament){copy.parliament.ballots=[];copy.parliament.partyRequests=(copy.parliament.partyRequests||[]).filter(x=>x.requestedBy===req.user.id);copy.parliament.parties=(copy.parliament.parties||[]).filter(x=>x.status==='approved'||x.leaderUserId===req.user.id);} }
   copy.users = copy.users.map(u => {
     if (req.isMainAdmin) { const {password,passwordHash,...safe}=u; return {...safe,hasPassword:!!(password||passwordHash)}; }
     const { password, passwordHash, ...safe } = u;
