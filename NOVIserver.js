@@ -101,6 +101,12 @@ function hasGlobalPermission(req, permission) {
   const roles = (req.state.roles || []).filter(r => (req.user.roleIds || []).includes(r.id) && (r.ministries || []).includes('defence'));
   return roles.some(r => (r.permissions || []).includes('*') || (r.permissions || []).includes(permission));
 }
+function hasMinistryAccess(state,userId,ministry){
+ const member=(state.ministryMembers||[]).some(x=>x.userId===userId&&x.ministry===ministry);
+ const user=(state.users||[]).find(u=>u.id===userId);
+ const role=(state.roles||[]).some(r=>(user?.roleIds||[]).includes(r.id)&&(r.ministries||[]).includes(ministry));
+ return member||role;
+}
 function ministryPermission(state, userId, ministry, permission, isAdmin) {
   if (isAdmin) return true;
   if (permission === 'users.manage') return false;
@@ -144,6 +150,7 @@ function validateNonAdminChanges(req, nextState) {
       const additions = [...newRows].filter(([id]) => !oldRows.has(id)).map(([, a]) => a);
       const allowed = additions.every(a => {
         if (a.visibility === 'internal') return a.ministry === 'government' && ministryPermission(old, req.user.id, 'government', 'government.internal', false);
+        if (a.ministry === 'defence' && hasMinistryAccess(old, req.user.id, 'defence')) return true;
         return ministryPermission(old, req.user.id, a.ministry, a.ministry === 'propaganda' ? 'propaganda.manage' : 'announcements.manage', false);
       });
       if (allowed) continue;
