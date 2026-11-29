@@ -257,8 +257,10 @@ app.post('/api/citizen/register',async(req,res)=>{
   const [rr,dr]=await Promise.all([fetch('https://users.roblox.com/v1/users/'+encodeURIComponent(robloxId)),fetch('https://discord.com/api/v10/users/'+encodeURIComponent(discordId),{headers:{Authorization:'Bot '+process.env.DISCORD_BOT_TOKEN}})]);
   const [rp,dp]=await Promise.all([rr.json(),dr.json()]);
   if(!rr.ok||!rp.name||!dr.ok||!dp.id)return res.status(400).json({error:'Roblox or Discord account could not be independently verified.'});
-  const verifiedRoblox={id:robloxId,username:rp.name,displayName:rp.displayName||rp.name,profileUrl:'https://www.roblox.com/users/'+robloxId+'/profile'};
-  const verifiedDiscord={id:discordId,username:dp.global_name||dp.username,displayName:dp.global_name||dp.username,profileUrl:'https://discord.com/users/'+discordId};
+  const thumb=await fetch('https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds='+encodeURIComponent(robloxId)+'&size=150x150&format=Png&isCircular=true').then(x=>x.json()).catch(()=>({}));
+  const discordAvatar=dp.avatar?'https://cdn.discordapp.com/avatars/'+dp.id+'/'+dp.avatar+'.png?size=128':'https://cdn.discordapp.com/embed/avatars/'+(Number(BigInt(dp.id)>>22n)%6)+'.png';
+  const verifiedRoblox={id:robloxId,username:rp.name,displayName:rp.displayName||rp.name,profileUrl:'https://www.roblox.com/users/'+robloxId+'/profile',avatarUrl:thumb?.data?.[0]?.imageUrl||''};
+  const verifiedDiscord={id:discordId,username:dp.global_name||dp.username,displayName:dp.global_name||dp.username,profileUrl:'https://discord.com/users/'+discordId,avatarUrl:discordAvatar};
   const user={id:randomBytes(16).toString('hex'),username,display:username,role:'Citizen',permissions:[],roleIds:[],accountType:'citizen',createdAt:new Date().toISOString(),passwordHash:await hashPassword(password)};
   state.users.push(user);state.citizenRegistry=Array.isArray(state.citizenRegistry)?state.citizenRegistry:[];
   state.citizenRegistry.push({id:randomBytes(16).toString('hex'),userId:user.id,roblox:verifiedRoblox,discord:verifiedDiscord,accountTypes:['Citizen'],createdAt:new Date().toISOString()});
