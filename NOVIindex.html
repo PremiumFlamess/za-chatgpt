@@ -178,7 +178,7 @@ async function logout(){
  publicHome();
  bbLoadPublic('all');
 }
-const navItems=[['dashboard','▦','Kontrolna tabla','Dashboard',null],['soldiers','♟','Vojnici','Soldiers','soldiers.view'],['trainings','▤','Treninzi','Trainings','soldiers.view'],['deployments','⚑','Deployment & Rally','Deployments & rallies','deployments.manage'],['brigades','⚑','Brigade','Brigades','brigades.manage'],['ranks','★','Činovi','Ranks','ranks.manage'],['users','♙','Nalozi i dozvole','Accounts & permissions','users.manage'],['audit','◷','Audit log','Audit log','audit.view']];
+const navItems=[['dashboard','▦','Kontrolna tabla','Dashboard',null],['soldiers','♟','Vojnici','Soldiers','soldiers.view'],['trainings','▤','Treninzi','Trainings','soldiers.view'],['deployments','⚑','Deployment & Rally','Deployments & rallies','deployments.manage'],['brigades','⚑','Brigade','Brigades','brigades.manage'],['ranks','★','Činovi','Ranks','ranks.manage'],['audit','◷','Audit log','Audit log','audit.view']];
 function bbRenderDefence(){if(!me){loginScreen();return}if(me.role==='Soldier'&&!me.isMainAdmin){renderSoldier();return}let nav=navItems.filter(n=>!n[4]||has(n[4])||(n[0]==='trainings'&&has('trainings.manage'))||(n[0]==='audit'&&isRoyal())).map(n=>`<button class="${page===n[0]?'active':''}" onclick="go('${n[0]}')"><span class="ico">${n[1]}</span>${t(n[2],n[2],n[3])}</button>`).join('');document.getElementById('root').innerHTML=`<div class="public-shell"><div class="app defence-app"><aside class="sidebar" id="sidebar"><div class="brand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg" alt="Grb Kraljevine Srbije"></div><div><b>${t('MINISTARSTVO ODBRANE','МИНИСТАРСТВО ОДБРАНЕ','MINISTRY OF DEFENCE')}</b><small>KRALJEVINA SRBIJA</small></div></div><div><div class="navlabel">${t('GLAVNI MENI','ГЛАВНИ МЕНИ','MAIN MENU')}</div><nav class="nav">${nav}</nav></div><div class="sidebar-bottom">ROYAL SERBIAN ARMED FORCES</div></aside><main class="main"><header class="topbar public-top defence-topbar"><div class="top-left"><button class="mobile-menu" onclick="toggleSide()" aria-label="Open menu">☰</button><div class="public-brand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg" alt="Coat of arms of Serbia"></div><div><b>MINISTRY OF DEFENCE</b><small>BALKAN BORDERS RP · KINGDOM OF SERBIA</small></div></div></div><div class="top-actions public-actions"><select aria-label="Language" onchange="setLang(this.value)"><option value="sr-Latn" ${lang==='sr-Latn'?'selected':''}>Srpski · Latinica</option><option value="sr-Cyrl" ${lang==='sr-Cyrl'?'selected':''}>Српски · Ћирилица</option><option value="en" ${lang==='en'?'selected':''}>English</option></select><span class="tag">${esc(me.display||me.username)}</span><button class="btn ghost" onclick="bbBackToMinistries()">All ministries</button><button class="btn ghost" onclick="logout()">Sign out</button></div></header><section class="content" id="view"></section><nav class="mobile-nav">${[['dashboard','▦','Home'],['soldiers','♟','Soldiers'],['trainings','▤','Training'],['brigades','⚑','Brigades']].filter(x=>x[0]==='dashboard'||x[0]==='soldiers'&&has('soldiers.view')||x[0]==='trainings'&&(has('soldiers.view')||has('trainings.manage'))||x[0]==='brigades'&&has('brigades.manage')).map(x=>`<button onclick="go('${x[0]}')"><b>${x[1]}</b>${x[2]}</button>`).join('')}</nav></main></div></div>`;drawPage()}
 function toggleSide(){document.getElementById('sidebar').classList.toggle('open')}
 function setLang(v){lang=v;render()}
@@ -460,6 +460,7 @@ const BB_LANGS=[['en','English'],['sr-Latn','Srpski · Latinica'],['sr-Cyrl','С
 let activeMinistry=null,publicFilter='all',publicItems=[];
 lang=localStorage.getItem('bb-language')||'en';
 const bbOriginalRender=bbRenderDefence;
+let bbDefenceSection='home';
 function bbIsAdmin(){return !!me?.isMainAdmin;}
 function bbMembership(ministry){
  const direct=(db?.ministryMembers||[]).find(x=>x.userId===me?.id&&x.ministry===ministry)||null;
@@ -496,14 +497,14 @@ function render(){
  if(me.role==='Soldier'&&!me.isMainAdmin){renderSoldier();return;}
  if(activeMinistry&&!bbIsAdmin()&&!bbMembership(activeMinistry)&&!(activeMinistry==='finance'&&bbMembership('government')?.position==='Prime Minister'))activeMinistry=null;
  if(!activeMinistry){bbMinistryChooser();return;}
- if(activeMinistry==='defence'){bbOriginalRender();return;}
+ if(activeMinistry==='defence'){if(bbDefenceSection==='home'){bbDefenceHome();return;}if(bbDefenceSection==='notifications'){bbRenderDefenceNotifications();return;}bbOriginalRender();return;}
  bbRenderMinistry(activeMinistry);
 }
 function bbMinistryChooser(){
  const isPM=bbMembership('government')?.position==='Prime Minister';
  const accessible=bbIsAdmin()?BB_MINISTRIES:BB_MINISTRIES.filter(m=>bbMembership(m.id)||(m.id==='finance'&&isPM));
  const cards=accessible.map(m=>`<button class="ministry-tile" onclick="bbEnterMinistry('${m.id}')"><span class="mi">${m.icon}</span><b>${m.name}</b><small>${m.desc}</small></button>`).join('');
- document.getElementById('root').innerHTML=`<div class="public-shell"><header class="public-top"><div class="public-brand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg"></div><div><b>BALKAN BORDERS RP</b><small>STAFF PORTAL · ${bbEscape(me.display||me.username)}</small></div></div><div class="public-actions"><button class="btn ghost" onclick="logout()">Sign out</button></div></header><div class="ministry-hub"><div class="eyebrow">GOVERNMENT WORKSPACE</div><h1>Select a ministry</h1><p class="muted">Choose the department you are authorised to access.</p>${bbIsAdmin()?'<div class="admin-tools"><span class="tag gold">Main administrator</span><button class="btn" onclick="bbManageMemberships()">Manage ministry access</button><button class="btn primary" onclick="bbShowRolePanel()">Manage roles</button></div>':''}<div class="ministry-grid">${cards||'<div class="empty">No ministry access has been assigned to this account. Contact the main administrator.</div>'}</div><div class="coming">CITIZEN ACCOUNT · COMING SOON</div></div></div>`;
+ document.getElementById('root').innerHTML=`<div class="public-shell"><header class="public-top"><div class="public-brand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg"></div><div><b>BALKAN BORDERS RP</b><small>STAFF PORTAL · ${bbEscape(me.display||me.username)}</small></div></div><div class="public-actions"><button class="btn ghost" onclick="logout()">Sign out</button></div></header><div class="ministry-hub"><div class="eyebrow">GOVERNMENT WORKSPACE</div><h1>Select a ministry</h1><p class="muted">Choose the department you are authorised to access.</p>${bbIsAdmin()?'<div class="admin-tools"><span class="tag gold">Main administrator</span><button class="btn" onclick="bbManageMemberships()">Manage ministry access</button><button class="btn" onclick="bbShowUserRolesPanel()">Manage Users</button><button class="btn primary" onclick="bbShowRolePanel()">Manage roles</button></div>':''}<div class="ministry-grid">${cards||'<div class="empty">No ministry access has been assigned to this account. Contact the main administrator.</div>'}</div><div class="coming">CITIZEN ACCOUNT · COMING SOON</div></div></div>`;
 }
 function bbEnterMinistry(id){
  const ministry=BB_MINISTRIES.find(m=>m.id===id);
@@ -511,10 +512,10 @@ function bbEnterMinistry(id){
  const allowed=bbIsAdmin()||!!bbMembership(id)||(id==='finance'&&bbMembership('government')?.position==='Prime Minister');
  if(!allowed)return toast('You do not have access to this ministry.');
  activeMinistry=id;
- if(id==='defence'){page='dashboard';render();return;}
+ if(id==='defence'){bbDefenceSection='home';render();return;}
  bbRenderMinistry(id);
 }
-function bbBackToMinistries(){activeMinistry=null;render();}
+function bbBackToMinistries(){activeMinistry=null;bbDefenceSection='home';render();}
 function bbManageMemberships(){
  if(!bbIsAdmin())return;
  const users=db.users.filter(u=>u.id!==me.id);
@@ -522,6 +523,25 @@ function bbManageMemberships(){
 }
 function bbSaveMembership(){if(!bbIsAdmin())return;const userId=document.getElementById('bbuser').value,ministry=document.getElementById('bbministry').value,position=document.getElementById('bbposition').value,permissions=[...document.querySelectorAll('input[name="bbperm"]:checked')].map(x=>x.value);if(!userId)return toast('No account selected.');db.ministryMembers=db.ministryMembers||[];let old=db.ministryMembers.find(x=>x.userId===userId&&x.ministry===ministry);const row={id:old?.id||crypto.randomUUID(),userId,ministry,position,permissions};if(old)Object.assign(old,row);else db.ministryMembers.push(row);log('MINISTRY_ACCESS_ASSIGNED',`${userId} · ${ministry} · ${position}`);save();bbManageMemberships();}
 function bbRemoveMembership(id){if(!bbIsAdmin())return;db.ministryMembers=(db.ministryMembers||[]).filter(x=>x.id!==id);save();bbManageMemberships();}
+function bbShowUserRolesPanel(){
+ if(!bbIsAdmin())return;
+ const users=db.users.filter(u=>u.id!==me.id),roles=db.roles||[];
+ const rows=users.map(u=>{
+  const assigned=(u.roleIds||[]).map(id=>roles.find(r=>r.id===id)).filter(Boolean);
+  const chips=assigned.map(r=>'<span class="tag gold" style="margin:3px">'+bbEscape(r.name)+' <button class="btn small danger" onclick="bbUnassignRole(\''+u.id+'\',\''+r.id+'\')">×</button></span>').join('');
+  const options=roles.map(r=>'<option value="'+r.id+'">'+bbEscape(r.name)+'</option>').join('');
+  return '<tr><td><b>'+bbEscape(u.display||u.username)+'</b><small class="muted" style="display:block">'+bbEscape(u.username)+'</small></td><td>'+chips+'</td><td><select id="bbaddrole_'+u.id+'">'+options+'</select> <button class="btn small primary" onclick="bbAssignUserRole(\''+u.id+'\')">Add role</button></td></tr>';
+ }).join('');
+ document.getElementById('root').innerHTML='<div class="public-shell"><header class="public-top"><div class="public-brand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg"></div><div><b>BALKAN BORDERS RP</b><small>ADMINISTRATION · USER ROLES</small></div></div><div class="public-actions"><button class="btn ghost" onclick="bbBackToMinistries()">Back to ministries</button><button class="btn ghost" onclick="logout()">Sign out</button></div></header><main class="ministry-hub"><div class="eyebrow">MAIN ADMINISTRATOR ONLY</div><h1>Manage Users</h1><p class="muted">Assign and remove reusable roles, Discord-style. Main Admin is protected and excluded.</p><section class="card"><div class="tablewrap"><table><thead><tr><th>User</th><th>Current roles</th><th>Add role</th></tr></thead><tbody>'+(rows||'<tr><td colspan="3" class="empty">No other users found.</td></tr>')+'</tbody></table></div></section></main></div>';
+}
+function bbAssignUserRole(userId){
+ if(!bbIsAdmin()||userId===me.id)return toast('Main Admin account is protected.');
+ const roleId=document.getElementById('bbaddrole_'+userId)?.value,user=db.users.find(u=>u.id===userId),role=(db.roles||[]).find(r=>r.id===roleId);
+ if(!user||!role)return toast('Create a role first.');
+ user.roleIds=Array.isArray(user.roleIds)?user.roleIds:[];
+ if(user.roleIds.includes(roleId))return toast('User already has this role.');
+ user.roleIds.push(roleId);log('ASSIGN_ROLE',user.username+' · '+role.name);save();bbShowUserRolesPanel();
+}
 function bbShowRolePanel(){
  if(!bbIsAdmin())return;
  db.roles=Array.isArray(db.roles)?db.roles:[];
@@ -567,6 +587,21 @@ function bbUnassignRole(userId,roleId){
  user.roleIds=(user.roleIds||[]).filter(x=>x!==roleId);log('UNASSIGN_ROLE',user.username+' · '+roleId);save();bbShowRolePanel();
 }
 
+function bbDefenceHome(){
+ document.getElementById('root').innerHTML='<div class="public-shell"><header class="public-top"><div class="public-brand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg"></div><div><b>MINISTRY OF DEFENCE</b><small>BALKAN BORDERS RP · KINGDOM OF SERBIA</small></div></div><div class="public-actions"><span class="tag">'+bbEscape(me.display||me.username)+'</span><button class="btn ghost" onclick="bbBackToMinistries()">All ministries</button><button class="btn ghost" onclick="logout()">Sign out</button></div></header><main class="ministry-hub"><div class="eyebrow">MINISTRY WORKSPACE</div><h1>Ministry of Defence</h1><p class="muted">Choose the area you want to open.</p><div class="ministry-grid"><button class="ministry-tile" onclick="bbDefenceSection=\'army\';page=\'dashboard\';render()"><span class="mi">🛡️</span><b>Upravljanje vojskom</b><small>Otvori postojeći panel za upravljanje vojskom.</small></button><button class="ministry-tile" onclick="bbDefenceSection=\'notifications\';render()"><span class="mi">📣</span><b>Obaveštenja</b><small>Dodaj i pregledaj obaveštenja Ministarstva odbrane.</small></button></div></main></div>';
+}
+function bbRenderDefenceNotifications(){
+ const rows=(db.announcements||[]).filter(a=>a.ministry==='defence').sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt));
+ const cards=rows.map(a=>'<article class="portal-announcement"><div class="meta">'+bbEscape(new Date(a.createdAt||Date.now()).toLocaleString())+'</div><h3>'+bbEscape(a.title)+'</h3><p>'+bbEscape(a.body||'')+'</p>'+(a.url?'<a href="'+bbEscapeUrl(a.url)+'" target="_blank" rel="noopener">Otvori link ↗</a>':'')+'</article>').join('');
+ document.getElementById('root').innerHTML='<div class="public-shell"><header class="public-top"><div class="public-brand"><div class="crest"><img src="https://upload.wikimedia.org/wikipedia/commons/d/d8/Coat_of_arms_of_Serbia_%282004-2010%29.svg"></div><div><b>MINISTRY OF DEFENCE</b><small>ANNOUNCEMENTS</small></div></div><div class="public-actions"><button class="btn ghost" onclick="bbDefenceSection=\'home\';render()">Back</button><button class="btn ghost" onclick="bbBackToMinistries()">All ministries</button><button class="btn ghost" onclick="logout()">Sign out</button></div></header><main class="ministry-hub"><div class="eyebrow">MINISTRY WORKSPACE</div><h1>Obaveštenja</h1><section class="card"><h3>Dodaj obaveštenje</h3><div class="portal-form"><label>Naslov</label><input id="bbdefTitle" maxlength="160" placeholder="Naslov obaveštenja"><label>Tekst obaveštenja</label><textarea id="bbdefBody" rows="5" placeholder="Unesi obaveštenje..."></textarea><label>Link (opciono)</label><input id="bbdefUrl" type="url" placeholder="https://..."><button class="btn primary" onclick="bbPublishDefenceNotice()">Objavi obaveštenje</button></div></section><section class="card" style="margin-top:15px"><h3>Objavljena obaveštenja</h3>'+cards+(cards?'':'<p class="muted">Još nema obaveštenja.</p>')+'</section></main></div>';
+}
+function bbPublishDefenceNotice(){
+ const title=document.getElementById('bbdefTitle').value.trim(),body=document.getElementById('bbdefBody').value.trim(),url=document.getElementById('bbdefUrl').value.trim();
+ if(!title||!body)return toast('Unesi naslov i tekst obaveštenja.');
+ if(url&&bbEscapeUrl(url)==='#')return toast('Unesi ispravan http(s) link.');
+ db.announcements=db.announcements||[];db.announcements.unshift({id:crypto.randomUUID(),ministry:'defence',title,body,url,visibility:'public',createdAt:new Date().toISOString(),author:me.username});
+ log('PUBLISH_ANNOUNCEMENT','defence: '+title);save();render();toast('Obaveštenje je objavljeno.');
+}
 function bbRenderMinistry(id){
  const m=BB_MINISTRIES.find(x=>x.id===id);if(!m)return bbBackToMinistries();
  if(!bbIsAdmin()&&!bbMembership(id)&&!(id==='finance'&&bbMembership('government')?.position==='Prime Minister'))return bbBackToMinistries();
