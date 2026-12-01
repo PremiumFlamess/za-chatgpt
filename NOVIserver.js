@@ -498,5 +498,5 @@ app.put('/api/state', auth, async (req, res) => {
 app.get('/api/me', auth, (req, res) => res.json({ user: req.user }));
 
 app.use(express.static(__dirname, { extensions: ['html'] }));
-app.use((_req, res) => res.sendFile(path.join(__dirname, 'NOVIindex.html')));
+app.use((_req, res) => res.sendFile(path.join(__dirname, 'index.html')));
 app.listen(PORT, () => console.log(`Balkan Borders RP server listening on ${PORT}`));
