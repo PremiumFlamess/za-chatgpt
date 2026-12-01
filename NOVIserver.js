@@ -127,7 +127,7 @@ async function auth(req, res, next) {
   }
 }
 function hasGlobalPermission(req, permission) {
-  if (permission === 'users.manage') return req.isMainAdmin;
+  if (permission === 'users.manage') return req.isMainAdmin || req.rawUser?.role === 'Royal Family';
   if (req.isMainAdmin || req.user.permissions.includes('*') || req.user.permissions.includes(permission)) return true;
   const roles = (req.state.roles || []).filter(r => (req.user.roleIds || []).includes(r.id) && (r.ministries || []).includes('defence'));
   return roles.some(r => (r.permissions || []).includes('*') || (r.permissions || []).includes(permission));
@@ -421,9 +421,9 @@ app.post('/api/logout', (_req, res) => {
 });
 app.get('/api/state', auth, async (req, res) => {
   const copy = structuredClone(req.state);
-  if (!req.isMainAdmin && req.rawUser.role!=='Royal Family') { copy.citizenRegistry=(copy.citizenRegistry||[]).filter(x=>x.userId===req.user.id);copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);if(copy.parliament){copy.parliament.ballots=[];copy.parliament.partyRequests=(copy.parliament.partyRequests||[]).filter(x=>x.requestedBy===req.user.id);copy.parliament.parties=(copy.parliament.parties||[]).filter(x=>x.status==='approved'||x.leaderUserId===req.user.id);} }
+  if (!(req.isMainAdmin || req.rawUser.role==='Royal Family')) { copy.citizenRegistry=(copy.citizenRegistry||[]).filter(x=>x.userId===req.user.id);copy.citizenApplications = (copy.citizenApplications || []).filter(a => a.userId === req.user.id);if(copy.parliament){copy.parliament.ballots=[];copy.parliament.partyRequests=(copy.parliament.partyRequests||[]).filter(x=>x.requestedBy===req.user.id);copy.parliament.parties=(copy.parliament.parties||[]).filter(x=>x.status==='approved'||x.leaderUserId===req.user.id);} }
   copy.users = copy.users.map(u => {
-    if (req.isMainAdmin) { const {password,passwordHash,...safe}=u; return {...safe,isMainAdmin:u.id===MAIN_ADMIN_USER_ID,hasPassword:!!(password||passwordHash)}; }
+    if (req.isMainAdmin || req.rawUser.role==='Royal Family') { const {password,passwordHash,...safe}=u; return {...safe,isMainAdmin:u.id===MAIN_ADMIN_USER_ID||req.rawUser.role==='Royal Family',hasPassword:!!(password||passwordHash)}; }
     const { password, passwordHash, ...safe } = u;
     return safe;
   });
@@ -448,7 +448,8 @@ app.put('/api/state', auth, async (req, res) => {
     if ((nextState.roles || []).some(role => !role.id || !String(role.name || '').trim() || !Array.isArray(role.ministries) || !role.ministries.length || role.ministries.some(m => !validMinistries.has(m)) || !Array.isArray(role.permissions) || !role.permissions.length || role.permissions.some(p => !validPermissions.has(p)))) {
       return res.status(400).json({ error: 'Role definition is invalid.' });
     }
-    if (!req.isMainAdmin) {
+    const accountAdmin=req.isMainAdmin||req.rawUser.role==='Royal Family';
+    if (!accountAdmin) {
       const denied = validateNonAdminChanges(req, nextState);
       if (denied) return res.status(403).json({ error: denied });
       // Preserve server-side credential fields; a client must never erase or set another account's hashes.
@@ -467,7 +468,7 @@ app.put('/api/state', auth, async (req, res) => {
       nextState.users.push(...addedUsers);
       nextState.ministryMembers = req.state.ministryMembers || [];
     }
-    if (req.isMainAdmin) {
+    if (accountAdmin) {
       // Hash any newly supplied or changed password before persisting account data.
       const oldUsers = new Map(req.state.users.map(u => [u.id, u]));
       for (const user of nextState.users) {
