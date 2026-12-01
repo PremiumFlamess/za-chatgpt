@@ -161,7 +161,8 @@ function validateNonAdminChanges(req, nextState) {
   for (const key of changed) {
     if (key === 'audit') continue;
     if (key === 'soldiers' && hasGlobalPermission(req, 'soldiers.manage')) continue;
-    if (key === 'trainings' && hasGlobalPermission(req, 'trainings.manage')) continue;
+    if (key === 'trainings' && (hasGlobalPermission(req, 'trainings.manage') || req.rawUser?.role === 'Trainer')) continue;
+    if (key === 'tryouts' && (hasGlobalPermission(req, 'trainings.manage') || req.rawUser?.role === 'Trainer')) continue;
     if (key === 'deployments' && hasGlobalPermission(req, 'deployments.manage')) continue;
     if (key === 'brigades' && hasGlobalPermission(req, 'brigades.manage')) continue;
     if ((key === 'ranks' || key === 'promotionPoints') && hasGlobalPermission(req, 'ranks.manage')) continue;
