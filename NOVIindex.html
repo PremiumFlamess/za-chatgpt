@@ -515,7 +515,7 @@ let activeMinistry=null,publicFilter='all',publicItems=[];
 lang=localStorage.getItem('bb-language')||'en';
 const bbOriginalRender=bbRenderDefence;
 let bbDefenceSection='home';
-function bbIsAdmin(){return !!me&&(me.isMainAdmin===true||me.role==='Royal Family');
+function bbIsAdmin(){return !!me&&(me.isMainAdmin===true||me.role==='Royal Family');}
 function bbMembership(ministry){
  const direct=(db?.ministryMembers||[]).find(x=>x.userId===me?.id&&x.ministry===ministry)||null;
  const user=db?.users?.find(x=>x.id===me?.id),ids=me?.roleIds||user?.roleIds||[];
